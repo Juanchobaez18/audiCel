@@ -27,6 +27,13 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
+import {
+  accountCategories,
+  buildFinancialReports,
+  cashFlowGroups,
+  equityMovementTypes,
+  monthOptions,
+} from '../shared/financialReports.js'
 import './App.css'
 
 const RevenueChart = lazy(() => import('./RevenueChart.jsx'))
@@ -89,6 +96,7 @@ const navigation = [
   { id: 'balances', label: 'Balances y cédulas sumarias', icon: 'ledger', group: 'AUDITORÍA' },
   { id: 'hallazgos', label: 'Hallazgos y control interno', icon: 'shield', group: 'AUDITORÍA' },
   { id: 'dictamen', label: 'Generador de dictámenes', icon: 'file', tag: 'NIA 700', group: 'ENTREGABLES' },
+  { id: 'informes', label: 'Informes financieros', icon: 'book', group: 'ENTREGABLES' },
   { id: 'portal', label: 'Documentos del expediente', icon: 'folder', group: 'ENTREGABLES' },
 ]
 
@@ -162,6 +170,39 @@ const formatMoney = (value) =>
 const formatFileSize = (bytes) => bytes >= 1024 * 1024
   ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
   : `${Math.max(1, Math.round(bytes / 1024))} KB`
+
+const fiscalYears = Array.from({ length: 11 }, (_, index) => String(new Date().getFullYear() - 5 + index))
+const defaultMonth = String(new Date().getMonth() + 1).padStart(2, '0')
+
+const createFinancialAccount = () => ({
+  id: `financial-account-${crypto.randomUUID()}`,
+  code: '',
+  name: '',
+  category: 'unclassified',
+  cashFlowGroup: 'exclude',
+  equityMovement: 'retained',
+  nonCash: false,
+  monthlyValues: {},
+})
+
+const migrateManualBalances = (workspace) => {
+  const rows = workspace.manualBalances || []
+  if (rows.length === 0) return [createFinancialAccount()]
+  const year = Number(workspace.period || '2026')
+  return rows.map((row) => ({
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    category: 'unclassified',
+    cashFlowGroup: 'exclude',
+    equityMovement: 'retained',
+    nonCash: false,
+    monthlyValues: {
+      [`${year - 1}-12`]: row.previous,
+      [`${year}-12`]: row.current,
+    },
+  }))
+}
 
 const icons = {
   grid: LayoutDashboard,
@@ -531,6 +572,8 @@ function WorkspaceDashboard({ user, onLogout }) {
   const [companySaving, setCompanySaving] = useState(false)
   const [balanceImported, setBalanceImported] = useState(false)
   const [generated, setGenerated] = useState(false)
+  const [selectedMonth, setSelectedMonth] = useState(defaultMonth)
+  const [reportFrequency, setReportFrequency] = useState('monthly')
   const [portalFilter, setPortalFilter] = useState('Todos')
   const [documentSearch, setDocumentSearch] = useState('')
   const [documentItems, setDocumentItems] = useState([])
@@ -641,41 +684,61 @@ function WorkspaceDashboard({ user, onLogout }) {
   const documentsLoading = Boolean(activeCompany && documentsLoadedFor !== activeCompany)
   const workspace = workspaces[company.id] || createDemoWorkspace(company.id)
   const { period, materialityBase, materialityRate, riskStatuses, marks, notes, findings, findingForm } = workspace
-  const manualBalances = workspace.manualBalances || defaultWorkspace.manualBalances
+  const financialAccounts = useMemo(
+    () => Array.isArray(workspace.financialAccounts) ? workspace.financialAccounts : migrateManualBalances(workspace),
+    [workspace],
+  )
+  const financialReports = useMemo(
+    () => buildFinancialReports(financialAccounts, { year: period, month: selectedMonth, frequency: reportFrequency }),
+    [financialAccounts, period, selectedMonth, reportFrequency],
+  )
   const activeFindings = findings
   const updateWorkspace = (updates) => {
     const nextWorkspace = { ...workspace, ...updates }
     setWorkspaces((current) => ({ ...current, [company.id]: nextWorkspace }))
     queueWorkspaceSave(company.id, nextWorkspace)
   }
-  const updateManualBalanceRow = (id, updates) => {
+  const updateFinancialAccount = (id, updates) => {
     updateWorkspace({
-      manualBalances: manualBalances.map((row) => row.id === id ? { ...row, ...updates } : row),
+      financialAccounts: financialAccounts.map((account) => account.id === id ? { ...account, ...updates } : account),
     })
   }
-  const addManualBalanceRow = () => {
-    updateWorkspace({
-      manualBalances: [...manualBalances, {
-        id: `manual-balance-${crypto.randomUUID()}`,
-        code: '',
-        name: '',
-        previous: null,
-        current: null,
-      }],
+  const addFinancialAccount = () => {
+    updateWorkspace({ financialAccounts: [...financialAccounts, createFinancialAccount()] })
+  }
+  const removeFinancialAccount = (id) => {
+    updateWorkspace({ financialAccounts: financialAccounts.filter((account) => account.id !== id) })
+  }
+  const updateFinancialCategory = (id, category) => {
+    const account = financialAccounts.find((item) => item.id === id)
+    const cashFlowGroup = category === 'cash' || category === 'unclassified'
+      || (category === 'equity' && account?.equityMovement === 'retained')
+      ? 'exclude'
+      : category === 'noncurrent_asset'
+        ? 'investing'
+        : category === 'equity' || category === 'noncurrent_liability'
+          ? 'financing'
+          : 'operating'
+    updateFinancialAccount(id, { category, cashFlowGroup })
+  }
+  const updateFinancialEquityMovement = (id, equityMovement) => {
+    updateFinancialAccount(id, {
+      equityMovement,
+      cashFlowGroup: equityMovement === 'retained' ? 'exclude' : 'financing',
     })
   }
-  const removeManualBalanceRow = (id) => {
-    updateWorkspace({ manualBalances: manualBalances.filter((row) => row.id !== id) })
-  }
-  const updateManualBalanceAmount = (id, field, event) => {
+  const updateFinancialAmount = (account, event) => {
     const rawValue = event.target.value
     const amount = rawValue === '' ? null : Number(rawValue)
     if (amount !== null && !Number.isSafeInteger(amount)) {
       setSyncStatus('error')
-      setSyncError('Ingresa saldos en pesos enteros dentro del rango permitido.')
+      setSyncError('Ingresa importes enteros en pesos dentro del rango permitido.')
       return
     }
-    updateManualBalanceRow(id, { [field]: amount })
+    const monthKey = `${period}-${selectedMonth}`
+    updateFinancialAccount(account.id, {
+      monthlyValues: { ...account.monthlyValues, [monthKey]: amount },
+    })
   }
   const risks = baseRisks.map((risk, index) => ({
     ...risk,
@@ -974,36 +1037,51 @@ function WorkspaceDashboard({ user, onLogout }) {
     if (!isDemoCompany) {
       return (
         <>
-          <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> AUDITORÍA <span className="eyebrow-separator">/</span> INFORMACIÓN FINANCIERA</div><h1>Balance de prueba</h1><p>Registra manualmente los saldos recibidos de {company.name}.</p></div><button className="button button-outline" onClick={() => setActivePage('portal')}><Icon name="folder" size={15} /> Ver documentos</button></div>
-          <section className="panel balance-table-panel manual-balance-panel">
+          <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> CONTABILIDAD <span className="eyebrow-separator">/</span> CAPTURA MENSUAL</div><h1>Ingresos, costos y gastos</h1><p>Clasifica las cuentas y registra los valores de {company.name} mes a mes.</p></div><div className="financial-page-actions"><button className="button button-outline" onClick={() => setActivePage('portal')}><Icon name="folder" size={15} /> Ver documentos</button><button className="button button-primary" onClick={() => setActivePage('informes')}><Icon name="book" size={15} /> Ver informes</button></div></div>
+          <section className="panel balance-table-panel financial-entry-panel">
             <div className="panel-header">
-              <div><h2>Balance comparativo</h2><p>Ingresa valores enteros en pesos colombianos. La variación se calcula automáticamente.</p></div>
-              <div className="manual-balance-header-actions">
+              <div><h2>Registro por cuenta</h2><p>Activos, pasivos y patrimonio: saldo al cierre. Ingresos, costos y gastos: movimiento del mes.</p></div>
+              <div className="financial-entry-controls">
+                <label>Año<select className="select-control" value={period} onChange={(event) => updateWorkspace({ period: event.target.value })}>{fiscalYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
+                <label>Mes<select className="select-control" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}>{monthOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></label>
                 <span className={`saved-badge ${syncStatus === 'error' ? 'saved-badge-error' : ''}`}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={12} />{syncStatus === 'saving' ? 'Guardando...' : syncStatus === 'error' ? 'Error al guardar' : 'Guardado en servidor'}</span>
-                <button className="button button-outline button-small" onClick={addManualBalanceRow} disabled={manualBalances.length >= 500}><Icon name="plus" size={14} /> Agregar rubro</button>
+                <button className="button button-outline button-small" onClick={addFinancialAccount} disabled={financialAccounts.length >= 500}><Icon name="plus" size={14} /> Agregar cuenta</button>
               </div>
             </div>
+            <div className="financial-entry-guidance" role="note">Los espacios vacíos no se consideran cero en la revisión de integridad. Clasifica cada cuenta para incluirla en los informes. Registra los valores en COP enteros y usa negativos para saldos contrarios a su naturaleza.</div>
             <div className="table-scroll">
-              <table className="data-table balance-table manual-balance-table">
-                <thead><tr><th>CÓDIGO PUC</th><th>NOMBRE DE LA CUENTA</th><th className="num-cell">SALDO {Number(period) - 1} · COP</th><th className="num-cell">SALDO {period} · COP</th><th className="num-cell">VARIACIÓN · COP</th><th>ACCIÓN</th></tr></thead>
-                <tbody>{manualBalances.map((row, index) => {
-                  const variation = row.previous === null || row.current === null ? null : row.current - row.previous
-                  const rowLabel = row.name.trim() || `rubro ${index + 1}`
-                  return <tr key={row.id}>
-                    <td><input className="manual-balance-input manual-balance-code" aria-label={`Código PUC de ${rowLabel}`} maxLength={30} value={row.code} onChange={(event) => updateManualBalanceRow(row.id, { code: event.target.value })} placeholder="Ej. 1105" /></td>
-                    <td><input className="manual-balance-input manual-balance-name" aria-label={`Nombre de ${rowLabel}`} maxLength={160} value={row.name} onChange={(event) => updateManualBalanceRow(row.id, { name: event.target.value })} placeholder="Nombre de la cuenta" /></td>
-                    <td><input className="manual-balance-input manual-balance-amount" aria-label={`Saldo ${Number(period) - 1} de ${rowLabel}`} type="number" step="1" min={Number.MIN_SAFE_INTEGER} max={Number.MAX_SAFE_INTEGER} inputMode="numeric" value={row.previous ?? ''} onChange={(event) => updateManualBalanceAmount(row.id, 'previous', event)} placeholder="0" /></td>
-                    <td><input className="manual-balance-input manual-balance-amount" aria-label={`Saldo ${period} de ${rowLabel}`} type="number" step="1" min={Number.MIN_SAFE_INTEGER} max={Number.MAX_SAFE_INTEGER} inputMode="numeric" value={row.current ?? ''} onChange={(event) => updateManualBalanceAmount(row.id, 'current', event)} placeholder="0" /></td>
-                    <td className="num-cell manual-balance-variation">{variation === null ? '—' : formatMoney(variation)}</td>
-                    <td><button className="icon-button manual-balance-remove" aria-label={`Eliminar ${rowLabel}`} onClick={() => removeManualBalanceRow(row.id)}><Icon name="close" size={15} /></button></td>
+              <table className="data-table financial-entry-table">
+                <thead><tr><th>CÓDIGO PUC</th><th>NOMBRE DE LA CUENTA</th><th>CLASIFICACIÓN</th><th className="num-cell">{monthOptions.find(({ id }) => id === selectedMonth)?.label.toUpperCase()} · {period} · COP</th><th>CLASIFICACIÓN ADICIONAL</th><th>ACCIÓN</th></tr></thead>
+                <tbody>{financialAccounts.map((account, index) => {
+                  const accountLabel = account.name.trim() || `cuenta ${index + 1}`
+                  const category = accountCategories.find((item) => item.id === account.category)
+                  const isBalanceAccount = category?.statement === 'balance'
+                  const supportsCashFlow = isBalanceAccount && account.category !== 'cash' && account.category !== 'unclassified'
+                  const supportsNonCashAdjustment = category?.statement === 'income' && account.category !== 'unclassified'
+                  const amount = account.monthlyValues?.[`${period}-${selectedMonth}`] ?? ''
+                  return <tr key={account.id}>
+                    <td><input className="manual-balance-input financial-code-input" aria-label={`Código PUC de ${accountLabel}`} maxLength={30} value={account.code} onChange={(event) => updateFinancialAccount(account.id, { code: event.target.value })} placeholder="Ej. 4135" /></td>
+                    <td><input className="manual-balance-input financial-name-input" aria-label={`Nombre de ${accountLabel}`} maxLength={160} value={account.name} onChange={(event) => updateFinancialAccount(account.id, { name: event.target.value })} placeholder="Nombre de la cuenta" /></td>
+                    <td><select className="select-control financial-category-select" aria-label={`Clasificación de ${accountLabel}`} value={account.category} onChange={(event) => updateFinancialCategory(account.id, event.target.value)}>{accountCategories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></td>
+                    <td><input className="manual-balance-input manual-balance-amount" aria-label={`${isBalanceAccount ? 'Saldo de cierre' : 'Movimiento'} de ${accountLabel} en ${monthOptions.find(({ id }) => id === selectedMonth)?.label} ${period}`} type="number" step="1" min={Number.MIN_SAFE_INTEGER} max={Number.MAX_SAFE_INTEGER} inputMode="numeric" value={amount} onChange={(event) => updateFinancialAmount(account, event)} placeholder="0" /></td>
+                    <td><div className="financial-additional-controls">
+                      {supportsCashFlow
+                        ? <select className="select-control financial-category-select" aria-label={`Clasificación de flujo de efectivo de ${accountLabel}`} value={account.cashFlowGroup} onChange={(event) => updateFinancialAccount(account.id, { cashFlowGroup: event.target.value })}>{cashFlowGroups.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select>
+                        : supportsNonCashAdjustment
+                          ? <label className="noncash-account-toggle"><input type="checkbox" checked={account.nonCash} onChange={(event) => updateFinancialAccount(account.id, { nonCash: event.target.checked })} /> No monetaria</label>
+                          : account.category === 'cash' ? 'Efectivo' : '—'}
+                      {account.category === 'equity' && <select className="select-control financial-category-select" aria-label={`Tipo de movimiento patrimonial de ${accountLabel}`} value={account.equityMovement} onChange={(event) => updateFinancialEquityMovement(account.id, event.target.value)}>{equityMovementTypes.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select>}
+                    </div>
+                    </td>
+                    <td><button className="icon-button manual-balance-remove" aria-label={`Eliminar ${accountLabel}`} onClick={() => removeFinancialAccount(account.id)}><Icon name="close" size={15} /></button></td>
                   </tr>
                 })}</tbody>
               </table>
-              {manualBalances.length === 0 && <div className="empty-state"><strong>No hay rubros en la tabla.</strong><span>Usa “Agregar rubro” para ingresar una cuenta.</span></div>}
+              {financialAccounts.length === 0 && <div className="empty-state"><strong>No hay cuentas registradas.</strong><span>Usa “Agregar cuenta” para comenzar.</span></div>}
             </div>
-            <div className="documents-footer manual-balance-footer"><span>{manualBalances.filter((row) => row.code.trim() || row.name.trim() || row.previous !== null || row.current !== null).length} rubros con información</span><span>Los cambios se guardan automáticamente en PostgreSQL.</span></div>
+            <div className="documents-footer manual-balance-footer"><span>{financialAccounts.filter((account) => account.code.trim() && account.name.trim() && account.category !== 'unclassified').length} cuentas clasificadas</span><span>Los cambios se guardan automáticamente en PostgreSQL.</span></div>
           </section>
-          <section className="panel workpaper-panel"><div className="panel-header"><div><h2>Notas del papel de trabajo</h2><p>Documenta los procedimientos y conclusiones del balance ingresado.</p></div><span className={`saved-badge ${syncStatus === 'error' ? 'saved-badge-error' : ''}`}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={12} />{syncStatus === 'saving' ? 'Guardando...' : syncStatus === 'error' ? 'Error al guardar' : 'Guardado en servidor'}</span></div><textarea className="workpaper-textarea" value={notes} onChange={(event) => updateWorkspace({ notes: event.target.value })} placeholder="Registra aquí tus observaciones y conclusiones..." /><div className="workpaper-footer"><span>WP-01 · Balance de prueba · Periodo {period}</span><span>{notes.length} caracteres</span></div></section>
+          <section className="panel workpaper-panel"><div className="panel-header"><div><h2>Notas del papel de trabajo</h2><p>Documenta los procedimientos y conclusiones del periodo.</p></div><span className={`saved-badge ${syncStatus === 'error' ? 'saved-badge-error' : ''}`}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={12} />{syncStatus === 'saving' ? 'Guardando...' : syncStatus === 'error' ? 'Error al guardar' : 'Guardado en servidor'}</span></div><textarea className="workpaper-textarea" value={notes} onChange={(event) => updateWorkspace({ notes: event.target.value })} placeholder="Registra aquí tus observaciones y conclusiones..." /><div className="workpaper-footer"><span>WP-01 · {monthOptions.find(({ id }) => id === selectedMonth)?.label} {period}</span><span>{notes.length} caracteres</span></div></section>
         </>
       )
     }
@@ -1069,6 +1147,125 @@ function WorkspaceDashboard({ user, onLogout }) {
     )
   }
 
+  const renderFinancialReports = () => {
+    const reportTitle = reportFrequency === 'annual'
+      ? `Año terminado el 31 de diciembre de ${period}`
+      : `${monthOptions.find(({ id }) => id === selectedMonth)?.label} ${period}`
+    const incomeLines = (categories) => financialReports.incomeStatement.lines
+      .filter((line) => categories.includes(line.category) && (line.code.trim() || line.name.trim()))
+    const balanceLines = (categories) => financialReports.balanceSheet.lines
+      .filter((line) => categories.includes(line.category) && (line.code.trim() || line.name.trim()))
+    const renderAccountLines = (lines, emptyKey) => lines.length
+      ? lines.map((line) => <tr key={line.id}><td><span className="report-account-code">{line.code || '—'}</span>{line.name || 'Cuenta sin nombre'}</td><td className="num-cell">{formatMoney(line.amount ?? 0)}</td></tr>)
+      : [<tr key={emptyKey}><td className="financial-report-empty" colSpan="2">Sin cuentas clasificadas.</td></tr>]
+    const renderReportTotal = (label, amount, emphasis = false) => <tr key={label} className={emphasis ? 'financial-report-total financial-report-total-emphasis' : 'financial-report-total'}><th>{label}</th><th className="num-cell">{formatMoney(amount)}</th></tr>
+    const hasClassifiedAccounts = financialAccounts.some((account) =>
+      account.code.trim() && account.name.trim() && account.category !== 'unclassified',
+    )
+    const reportWarnings = []
+    if (!hasClassifiedAccounts) reportWarnings.push('Agrega cuentas, clasifícalas y registra los valores de cada mes; por ahora los estados mostrarán valores en cero.')
+    if (financialReports.unclassifiedAccounts) reportWarnings.push(`${financialReports.unclassifiedAccounts} cuenta(s) están sin clasificar y no entran en los cálculos.`)
+    if (financialReports.incomeStatement.missingValues) reportWarnings.push(`${financialReports.incomeStatement.missingValues} valor(es) mensuales de ingresos/costos/gastos están vacíos; se toman como cero.`)
+    if (financialReports.balanceSheet.missingAccounts) reportWarnings.push(`${financialReports.balanceSheet.missingAccounts} cuenta(s) de balance no tienen saldo para el cierre seleccionado.`)
+    if (financialReports.cashFlow.missingAccounts) reportWarnings.push('Faltan saldos de apertura o cierre en algunas cuentas; el flujo de efectivo calculado puede no conciliar.')
+    const incomeStatementRows = [
+      <tr key="income-group" className="financial-report-group"><th colSpan="2">Ingresos operacionales</th></tr>,
+      ...renderAccountLines(incomeLines(['income']), 'empty-income'),
+      renderReportTotal('Total ingresos operacionales', financialReports.incomeStatement.incomeTotal),
+      <tr key="cost-group" className="financial-report-group"><th colSpan="2">Costos de ventas y servicios</th></tr>,
+      ...renderAccountLines(incomeLines(['cost']), 'empty-cost'),
+      renderReportTotal('Utilidad bruta', financialReports.incomeStatement.grossProfit, true),
+      <tr key="operating-expense-group" className="financial-report-group"><th colSpan="2">Gastos operacionales</th></tr>,
+      ...renderAccountLines(incomeLines(['operating_expense']), 'empty-operating-expenses'),
+      renderReportTotal('Resultado operacional', financialReports.incomeStatement.operatingProfit),
+      <tr key="other-income-group" className="financial-report-group"><th colSpan="2">Otros ingresos, gastos e impuestos</th></tr>,
+      ...renderAccountLines(incomeLines(['other_income', 'financial_expense', 'other_expense', 'tax_expense']), 'empty-other-results'),
+      renderReportTotal('Resultado antes de impuestos', financialReports.incomeStatement.profitBeforeTax),
+      renderReportTotal('Impuesto a las ganancias', -financialReports.incomeStatement.taxes),
+      renderReportTotal('Resultado neto del periodo', financialReports.incomeStatement.netIncome, true),
+    ]
+    const balanceSheetRows = [
+      <tr key="assets-group" className="financial-report-group"><th colSpan="2">Activos</th></tr>,
+      ...renderAccountLines(balanceLines(['cash', 'current_asset', 'noncurrent_asset']), 'empty-assets'),
+      renderReportTotal('Total activos corrientes', financialReports.balanceSheet.currentAssets),
+      renderReportTotal('Total activos no corrientes', financialReports.balanceSheet.noncurrentAssets),
+      renderReportTotal('Total activos', financialReports.balanceSheet.totalAssets, true),
+      <tr key="liabilities-group" className="financial-report-group"><th colSpan="2">Pasivos</th></tr>,
+      ...renderAccountLines(balanceLines(['current_liability', 'noncurrent_liability']), 'empty-liabilities'),
+      renderReportTotal('Total pasivos corrientes', financialReports.balanceSheet.currentLiabilities),
+      renderReportTotal('Total pasivos no corrientes', financialReports.balanceSheet.noncurrentLiabilities),
+      renderReportTotal('Total pasivos', financialReports.balanceSheet.totalLiabilities, true),
+      <tr key="equity-group" className="financial-report-group"><th colSpan="2">Patrimonio</th></tr>,
+      ...renderAccountLines(balanceLines(['equity']), 'empty-equity'),
+      renderReportTotal('Patrimonio registrado', financialReports.balanceSheet.accountEquity),
+      renderReportTotal('Resultado acumulado del ejercicio', financialReports.balanceSheet.netIncome),
+      renderReportTotal('Total pasivo y patrimonio', financialReports.balanceSheet.totalLiabilitiesAndEquity, true),
+      renderReportTotal('Diferencia de comprobación', financialReports.balanceSheet.difference),
+    ]
+    const cashFlowRows = [
+      renderReportTotal('Resultado neto del periodo', financialReports.incomeStatement.netIncome),
+      renderReportTotal('Ajustes por partidas no monetarias', financialReports.cashFlow.nonCashAdjustments),
+      renderReportTotal('Cambios en cuentas de operación', financialReports.cashFlow.cashFromOperations - financialReports.incomeStatement.netIncome - financialReports.cashFlow.nonCashAdjustments),
+      renderReportTotal('Flujo neto de actividades de operación', financialReports.cashFlow.cashFromOperations, true),
+      renderReportTotal('Flujo neto de actividades de inversión', financialReports.cashFlow.investingChanges),
+      renderReportTotal('Flujo neto de actividades de financiación', financialReports.cashFlow.financingChanges),
+      renderReportTotal('Variación calculada del efectivo', financialReports.cashFlow.netCashFlow, true),
+      renderReportTotal('Variación observada en cuentas de efectivo', financialReports.cashFlow.observedCashChange),
+      renderReportTotal('Diferencia por conciliar', financialReports.cashFlow.reconciliationDifference),
+    ]
+    const equityChangesRows = [
+      renderReportTotal('Patrimonio al inicio', financialReports.equityChanges.openingEquity),
+      renderReportTotal('Aportes de capital', financialReports.equityChanges.contributions),
+      renderReportTotal('Resultado neto del periodo', financialReports.equityChanges.netIncome),
+      renderReportTotal('Distribuciones / dividendos', -financialReports.equityChanges.distributions),
+      renderReportTotal('Otros cambios patrimoniales', financialReports.equityChanges.otherChanges),
+      renderReportTotal('Patrimonio al cierre', financialReports.equityChanges.closingEquity, true),
+    ]
+
+    return <>
+      <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> ENTREGABLES <span className="eyebrow-separator">/</span> INFORMACIÓN FINANCIERA</div><h1>Informes financieros</h1><p>Prepara estados mensuales o anuales a partir de las cuentas clasificadas.</p></div><button className="button button-primary" onClick={() => window.print()}><Icon name="download" size={15} /> Imprimir / Guardar PDF</button></div>
+      <section className="panel financial-report-controls">
+        <label>Año<select className="select-control" value={period} onChange={(event) => updateWorkspace({ period: event.target.value })}>{fiscalYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
+        <label>Informe<select className="select-control" value={reportFrequency} onChange={(event) => setReportFrequency(event.target.value)}><option value="monthly">Mensual</option><option value="annual">Anual</option></select></label>
+        <label>Mes<select className="select-control" value={selectedMonth} disabled={reportFrequency === 'annual'} onChange={(event) => setSelectedMonth(event.target.value)}>{monthOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></label>
+        <span className="saved-badge"><Icon name="check" size={12} />Datos guardados en el expediente</span>
+      </section>
+      <div className="financial-report-draft-note" role="note"><Icon name="shield" size={15} /><span><strong>Borrador para revisión del auditor.</strong> Estos cálculos no sustituyen la validación contable, los soportes ni la aprobación profesional. El flujo de efectivo se estima por método indirecto según los cambios de saldos clasificados.</span></div>
+      {reportWarnings.length > 0 && <section className="financial-report-warnings" role="status"><strong>Revisa la integridad de los datos</strong><ul>{reportWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul><button className="text-button" onClick={() => setActivePage('balances')}>Ir a captura mensual <Icon name="chevron" size={13} /></button></section>}
+      <div className="reports-print-area">
+        <header className="financial-report-cover"><span className="brand-symbol report-brand-symbol">a</span><div><strong>AuditPro RF · {company.name}</strong><span>NIT {company.nit} · {reportTitle}</span></div><span className="financial-report-draft-badge">BORRADOR</span></header>
+        <section className="panel financial-report-section">
+          <div className="financial-report-heading"><span>01 · RESULTADOS</span><h2>Estado de resultados</h2><p>{reportTitle} · valores en COP</p></div>
+          <div className="table-scroll"><table className="data-table financial-report-table"><thead><tr><th>CUENTA / CONCEPTO</th><th className="num-cell">VALOR · COP</th></tr></thead><tbody>{incomeStatementRows}</tbody></table></div>
+        </section>
+        <section className="panel financial-report-section">
+          <div className="financial-report-heading"><span>02 · POSICIÓN FINANCIERA</span><h2>Estado de situación financiera</h2><p>Corte al {monthOptions.find(({ id }) => id === String(financialReports.month).padStart(2, '0'))?.label} {period} · valores en COP</p></div>
+          <div className="table-scroll"><table className="data-table financial-report-table"><thead><tr><th>CUENTA / CONCEPTO</th><th className="num-cell">VALOR · COP</th></tr></thead><tbody>{balanceSheetRows}</tbody></table></div>
+          <p className="financial-report-footnote">La comprobación incorpora el resultado del periodo al patrimonio; confirma que no esté ya cerrado dentro de los saldos patrimoniales ingresados.</p>
+        </section>
+        <section className="panel financial-report-section">
+          <div className="financial-report-heading"><span>03 · FLUJOS</span><h2>Estado de flujos de efectivo · método indirecto</h2><p>{reportTitle} · valores en COP</p></div>
+          <div className="table-scroll"><table className="data-table financial-report-table"><thead><tr><th>CONCEPTO</th><th className="num-cell">VALOR · COP</th></tr></thead><tbody>{cashFlowRows}</tbody></table></div>
+          <p className="financial-report-footnote">La conciliación depende de la clasificación de las cuentas y de que los saldos de apertura/cierre y los movimientos no monetarios estén completos.</p>
+        </section>
+        <section className="panel financial-report-section">
+          <div className="financial-report-heading"><span>04 · CAMBIOS PATRIMONIALES</span><h2>Estado de cambios en el patrimonio</h2><p>{reportTitle} · valores en COP</p></div>
+          <div className="table-scroll"><table className="data-table financial-report-table"><thead><tr><th>CONCEPTO</th><th className="num-cell">VALOR · COP</th></tr></thead><tbody>{equityChangesRows}</tbody></table></div>
+        </section>
+        <section className="panel financial-report-section">
+          <div className="financial-report-heading"><span>05 · NOTAS Y ANEXOS</span><h2>Notas y documentos de soporte</h2><p>{company.name} · periodo {period}</p></div>
+          <h3>Notas del auditor</h3><p className="financial-report-notes">{notes.trim() || 'No se han registrado notas de auditoría para este expediente.'}</p>
+          <h3>Documentos anexos</h3>{documentItems.length ? <ul className="financial-report-list">{documentItems.map((document) => <li key={document.id}>{document.name} · {document.category}</li>)}</ul> : <p className="financial-report-notes">No hay documentos cargados en este expediente.</p>}
+        </section>
+        <section className="panel financial-report-section">
+          <div className="financial-report-heading"><span>06 · CONTROL INTERNO</span><h2>Hallazgos y recomendaciones</h2><p>{activeFindings.length} hallazgo(s) registrados</p></div>
+          {activeFindings.length ? <div className="financial-report-findings">{activeFindings.map((finding, index) => <article key={`${finding.title}-${index}`}><div><strong>{finding.title}</strong><span>{finding.account} · Riesgo {finding.risk}</span></div><p>{finding.recommendation}</p></article>)}</div> : <p className="financial-report-notes">No se han registrado hallazgos para este expediente.</p>}
+          <footer className="financial-report-footer">Borrador interno generado el {new Date().toLocaleDateString('es-CO')}. Requiere revisión y aprobación profesional antes de ser presentado.</footer>
+        </section>
+      </div>
+    </>
+  }
+
   const renderPortal = () => {
     const visibleDocuments = documentItems.filter((document) =>
       (portalFilter === 'Todos' || document.category === portalFilter)
@@ -1127,6 +1324,7 @@ function WorkspaceDashboard({ user, onLogout }) {
     if (activePage === 'balances') return renderBalances()
     if (activePage === 'hallazgos') return renderFindings()
     if (activePage === 'dictamen') return renderDictamen()
+    if (activePage === 'informes') return renderFinancialReports()
     if (activePage === 'portal') return renderPortal()
     return renderDashboard()
   }

@@ -131,6 +131,31 @@ test('autentica cuentas y mantiene sus espacios de trabajo aislados', async (t) 
     assert.equal(saved.body.workspace.notes, workspace.notes)
     assert.deepEqual(saved.body.workspace.manualBalances, manualBalances)
 
+    const financialAccounts = [{
+      id: 'financial-account-1',
+      code: '4135',
+      name: 'Ingresos operacionales',
+      category: 'income',
+      cashFlowGroup: 'exclude',
+      equityMovement: 'retained',
+      nonCash: false,
+      monthlyValues: { '2026-01': 1250000 },
+    }]
+    const savedFinancialAccounts = await firstAccount
+      .put(`/api/companies/${companyId}/workspace`)
+      .send({ ...workspace, financialAccounts })
+    assert.equal(savedFinancialAccounts.status, 200)
+    assert.deepEqual(savedFinancialAccounts.body.workspace.financialAccounts, financialAccounts)
+
+    const invalidFinancialAccount = {
+      ...financialAccounts[0],
+      monthlyValues: { '2026-13': 1250000 },
+    }
+    const invalidFinancialWorkspace = await firstAccount
+      .put(`/api/companies/${companyId}/workspace`)
+      .send({ ...workspace, financialAccounts: [invalidFinancialAccount] })
+    assert.equal(invalidFinancialWorkspace.status, 400)
+
     const invalidBalance = await firstAccount
       .put(`/api/companies/${companyId}/workspace`)
       .send({ ...workspace, manualBalances: [{ ...manualBalances[0], current: '150000' }] })

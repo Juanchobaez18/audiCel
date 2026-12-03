@@ -7,6 +7,7 @@ import helmet from 'helmet'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
 import { createDemoWorkspace, demoCompanies } from './demoData.js'
+import { accountCategories, cashFlowGroups, equityMovementTypes } from '../shared/financialReports.js'
 
 const sessionCookie = 'auditpro_session'
 const sessionLifetimeSeconds = 60 * 60 * 12
@@ -83,9 +84,20 @@ const manualBalanceSchema = z.object({
   current: z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).nullable(),
 }).strict()
 
+const financialAccountSchema = z.object({
+  id: z.string().min(1).max(80),
+  code: z.string().max(30),
+  name: z.string().max(160),
+  category: z.enum(accountCategories.map(({ id }) => id)),
+  cashFlowGroup: z.enum(cashFlowGroups.map(({ id }) => id)),
+  equityMovement: z.enum(equityMovementTypes.map(({ id }) => id)),
+  nonCash: z.boolean(),
+  monthlyValues: z.record(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), z.number().int().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).nullable()),
+}).strict()
+
 export const workspaceSchema = z.object({
   version: z.literal(1),
-  period: z.enum(['2025', '2026']),
+  period: z.string().regex(/^(19|20|21)\d{2}$/),
   materialityBase: z.enum(['assets', 'income', 'equity']),
   materialityRate: z.union([z.literal(1), z.literal(2), z.literal(5)]),
   riskStatuses: z.record(z.string().max(100), z.boolean()),
@@ -97,6 +109,10 @@ export const workspaceSchema = z.object({
   manualBalances: z.array(manualBalanceSchema)
     .max(500)
     .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length, 'Cada rubro debe tener un identificador único.')
+    .optional(),
+  financialAccounts: z.array(financialAccountSchema)
+    .max(500)
+    .refine((rows) => new Set(rows.map((row) => row.id)).size === rows.length, 'Cada cuenta debe tener un identificador único.')
     .optional(),
 }).strict()
 
