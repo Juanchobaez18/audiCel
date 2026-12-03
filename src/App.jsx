@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Bell,
   BookOpenText,
+  Building2,
   CalendarDays,
   Check,
   ChevronDown,
@@ -15,6 +16,7 @@ import {
   FolderClosed,
   LayoutDashboard,
   LockKeyhole,
+  MessageCircle,
   Plus,
   Search,
   ShieldCheck,
@@ -22,10 +24,13 @@ import {
   Sparkles,
   Target,
   Upload,
+  UserRound,
+  X,
 } from 'lucide-react'
 import './App.css'
 
 const RevenueChart = lazy(() => import('./RevenueChart.jsx'))
+const contactWhatsApp = '573124764986'
 
 const demoCompanies = [
   {
@@ -167,11 +172,37 @@ const icons = {
   eye: Eye,
   filter: SlidersHorizontal,
   lock: LockKeyhole,
+  person: UserRound,
+  building: Building2,
+  book: BookOpenText,
+  message: MessageCircle,
+  close: X,
 }
 
 function Icon({ name, size = 18, strokeWidth = 1.8 }) {
   const IconComponent = icons[name] || FileText
   return <IconComponent aria-hidden="true" size={size} strokeWidth={strokeWidth} />
+}
+
+async function readApiResponse(response) {
+  if (response.status === 204) return null
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase()
+  if (!contentType.includes('application/json') && !contentType.includes('+json')) {
+    const message = response.ok
+      ? 'El servidor devolvió una respuesta no válida.'
+      : `La API respondió con un error (${response.status}). Verifica que el servicio esté en ejecución.`
+    throw new Error(message)
+  }
+
+  try {
+    return await response.json()
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new Error('La API devolvió una respuesta incompleta. Inténtalo de nuevo.')
+    }
+    throw error
+  }
 }
 
 async function requestApi(path, options = {}) {
@@ -183,11 +214,18 @@ async function requestApi(path, options = {}) {
       ...options.headers,
     },
   })
-  const payload = response.status === 204 ? null : await response.json()
+  const payload = await readApiResponse(response)
   if (!response.ok) {
     throw new Error(payload?.error || 'No se pudo completar la solicitud.')
   }
   return payload
+}
+
+function getRequestErrorMessage(error) {
+  if (error instanceof TypeError) {
+    return 'No se pudo conectar con el servidor. Verifica que la API esté en ejecución e inténtalo de nuevo.'
+  }
+  return error.message || 'No se pudo completar la solicitud.'
 }
 
 function AuthScreen({ onAuthenticated }) {
@@ -197,6 +235,26 @@ function AuthScreen({ onAuthenticated }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const [contactService, setContactService] = useState('')
+  const accessButtonRef = useRef(null)
+  const closeButtonRef = useRef(null)
+
+  useEffect(() => {
+    if (!loginOpen) return undefined
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setLoginOpen(false)
+    }
+    const accessButton = accessButtonRef.current
+
+    window.addEventListener('keydown', handleKeyDown)
+    closeButtonRef.current?.focus()
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      accessButton?.focus()
+    }
+  }, [loginOpen])
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -210,29 +268,174 @@ function AuthScreen({ onAuthenticated }) {
       })
       onAuthenticated(session.user)
     } catch (requestError) {
-      setError(requestError.message)
+      setError(getRequestErrorMessage(requestError))
     } finally {
       setLoading(false)
     }
   }
 
+  const handleContactSubmit = (event) => {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    const service = formData.get('service')
+    const message = [
+      'Hola, quiero recibir información sobre los servicios de AuditPro RF.',
+      `Nombre: ${formData.get('name')}`,
+      `Correo: ${formData.get('email') || 'No indicado'}`,
+      `Servicio de interés: ${service}`,
+      `Mensaje: ${formData.get('message')}`,
+    ].join('\n')
+    window.open(
+      `https://wa.me/${contactWhatsApp}?text=${encodeURIComponent(message)}`,
+      '_blank',
+      'noopener,noreferrer',
+    )
+  }
+
   return (
-    <main className="auth-screen">
-      <section className="auth-showcase">
-        <div className="brand auth-brand"><span className="brand-symbol">a</span><span className="brand-copy"><strong>auditpro<span>rf</span></strong><small>FISCAL & AUDITORÍA</small></span></div>
-        <div className="auth-showcase-content">
-          <span className="auth-eyebrow"><i /> PLATAFORMA DE AUDITORÍA EN LA NUBE</span>
-          <h1>Tu auditoría,<br />con <span>claridad.</span></h1>
-          <p>Un espacio seguro para planear, ejecutar y documentar la revisoría fiscal de todas tus empresas.</p>
-          <div className="auth-feature"><Icon name="shield" size={16} /><span>Acceso protegido y datos aislados por empresa</span></div>
-          <div className="auth-feature"><Icon name="check" size={16} /><span>Tu información sincronizada con PostgreSQL</span></div>
+    <main className="marketing-page" id="inicio">
+      <header className="marketing-header">
+        <a className="brand marketing-brand" href="#inicio" aria-label="AuditPro RF, inicio">
+          <span className="brand-symbol">a</span>
+          <span className="brand-copy"><strong>auditpro<span>rf</span></strong><small>FISCAL & AUDITORÍA</small></span>
+        </a>
+        <nav className="marketing-nav" aria-label="Navegación principal">
+          <a href="#servicios">Servicios</a>
+          <a href="#diferencial">Nuestra propuesta</a>
+          <a href="#contacto">Contacto</a>
+        </nav>
+        <button ref={accessButtonRef} type="button" className="button button-outline marketing-login-button" onClick={() => setLoginOpen(true)}>
+          Acceso clientes <Icon name="lock" size={14} />
+        </button>
+      </header>
+
+      <section className="marketing-hero" aria-labelledby="marketing-title">
+        <div className="marketing-hero-copy">
+          <span className="marketing-kicker"><i /> ASESORÍA CONTABLE Y FISCAL EN COLOMBIA</span>
+          <h1 id="marketing-title">Claridad para tus finanzas.<br /><span>Confianza para avanzar.</span></h1>
+          <p>Acompañamos a personas y empresas con servicios contables, tributarios y de auditoría, y herramientas que ayudan a ver cada decisión con más claridad.</p>
+          <div className="marketing-hero-actions">
+            <a className="button button-primary" href="#contacto">Conversemos sobre tu caso <Icon name="arrow" size={15} /></a>
+            <a className="marketing-text-link" href="#servicios">Explorar servicios <Icon name="chevron" size={14} /></a>
+          </div>
+          <div className="marketing-hero-notes"><span><Icon name="check" size={15} />Personas naturales</span><i /><span><Icon name="check" size={15} />Empresas</span></div>
         </div>
-        <span className="auth-showcase-footer">AUDITPRO RF · REVISORÍA FISCAL PARA COLOMBIA</span>
+        <div className="marketing-hero-art" aria-hidden="true">
+          <div className="marketing-orbit marketing-orbit-one" />
+          <div className="marketing-orbit marketing-orbit-two" />
+          <div className="marketing-preview">
+            <div className="preview-topbar">
+              <span className="preview-brand-mark">a</span>
+              <span className="preview-brand-copy"><strong>AuditPro RF</strong><small>ESPACIO DE AUDITORÍA</small></span>
+              <span className="preview-live"><i />ACTIVO</span>
+            </div>
+            <div className="preview-intro"><small>VISTA GENERAL</small><strong>Todo en orden, empresa por empresa.</strong></div>
+            <div className="preview-module-grid">
+              <div><span><Icon name="target" size={16} /></span><small>PLANEACIÓN</small><strong>Materialidad y riesgos</strong></div>
+              <div><span><Icon name="file" size={16} /></span><small>ENTREGABLES</small><strong>Hallazgos y dictámenes</strong></div>
+            </div>
+            <div className="preview-checklist"><span><Icon name="shield" size={16} />Seguimiento de control interno</span><Icon name="check" size={16} /></div>
+            <div className="preview-checklist"><span><Icon name="folder" size={16} />Documentación centralizada</span><Icon name="check" size={16} /></div>
+          </div>
+          <div className="marketing-float-card"><span><Icon name="building" size={16} /></span><div><small>GESTIÓN ORGANIZADA</small><strong>Un espacio para cada empresa</strong></div></div>
+        </div>
       </section>
-      <section className="auth-form-side">
-        <div className="auth-form-wrap">
+
+      <section className="marketing-services" id="servicios" aria-labelledby="services-title">
+        <div className="marketing-section-heading">
+          <span className="marketing-section-kicker">SERVICIOS PARA CADA ETAPA</span>
+          <h2 id="services-title">El respaldo que necesitas,<br /><span>para avanzar con confianza.</span></h2>
+          <p>Atención cercana para tus obligaciones personales y soluciones de auditoría para la gestión de tu empresa.</p>
+        </div>
+        <div className="offer-grid">
+          <article className="offer-card offer-card-personal">
+            <div className="offer-card-icon"><Icon name="person" size={21} /></div>
+            <span className="offer-eyebrow">PERSONAS NATURALES</span>
+            <h3>Tu tranquilidad tributaria empieza aquí.</h3>
+            <p>Te ayudamos a entender tus responsabilidades y cumplir con tus obligaciones fiscales.</p>
+            <ul>
+              <li><Icon name="check" size={15} />Declaración de renta</li>
+              <li><Icon name="check" size={15} />Planeación y orientación tributaria</li>
+              <li><Icon name="check" size={15} />Acompañamiento ante la DIAN</li>
+            </ul>
+            <a href="#contacto" onClick={() => setContactService('Declaración de renta - persona natural')}>Solicitar asesoría <Icon name="arrow" size={15} /></a>
+          </article>
+          <article className="offer-card offer-card-business">
+            <div className="offer-card-icon"><Icon name="building" size={21} /></div>
+            <span className="offer-eyebrow">EMPRESAS</span>
+            <h3>Control para crecer con confianza.</h3>
+            <p>Fortalece tus procesos con acompañamiento profesional y una visión clara de la auditoría.</p>
+            <ul>
+              <li><Icon name="check" size={15} />Revisoría fiscal y auditoría financiera</li>
+              <li><Icon name="check" size={15} />Control interno y gestión de riesgos</li>
+              <li><Icon name="check" size={15} />Cumplimiento contable y tributario</li>
+            </ul>
+            <a href="#contacto" onClick={() => setContactService('Revisoría fiscal y auditoría - empresa')}>Hablemos de tu empresa <Icon name="arrow" size={15} /></a>
+          </article>
+        </div>
+      </section>
+
+      <section className="marketing-difference" id="diferencial" aria-labelledby="difference-title">
+        <div className="difference-heading">
+          <span className="marketing-section-kicker">UNA MIRADA MÁS COMPLETA</span>
+          <h2 id="difference-title">Más que cumplir.<br /><span>Una forma clara de avanzar.</span></h2>
+          <p>Unimos acompañamiento profesional con herramientas pensadas para organizar el trabajo y facilitar mejores decisiones.</p>
+        </div>
+        <div className="difference-points">
+          <article><span><Icon name="target" size={19} /></span><h3>Visibilidad para decidir</h3><p>Planeación, materialidad y riesgos visibles desde un mismo espacio de trabajo.</p></article>
+          <article><span><Icon name="book" size={19} /></span><h3>Auditoría organizada</h3><p>Balances, hallazgos, papeles de trabajo y entregables con seguimiento por empresa.</p></article>
+          <article><span><Icon name="person" size={19} /></span><h3>Atención para cada cliente</h3><p>Orientación tributaria para personas y soluciones de control para empresas.</p></article>
+        </div>
+      </section>
+
+      <section className="marketing-contact" id="contacto" aria-labelledby="contact-title">
+        <div className="contact-intro">
+          <span className="marketing-section-kicker">HABLEMOS</span>
+          <h2 id="contact-title">Cuéntanos qué necesitas.<br /><span>Estamos para orientarte.</span></h2>
+          <p>Déjanos tus datos y abre una conversación por WhatsApp para conocer el servicio que mejor se ajusta a tu situación.</p>
+          <div className="contact-whatsapp">
+            <span><Icon name="message" size={19} /></span>
+            <div><small>ESCRÍBENOS DIRECTAMENTE</small><strong>+57 312 476 4986</strong></div>
+            <a href={`https://wa.me/${contactWhatsApp}`} target="_blank" rel="noopener noreferrer" aria-label="Abrir conversación por WhatsApp">Abrir <Icon name="arrow" size={14} /></a>
+          </div>
+        </div>
+        <form className="contact-form" onSubmit={handleContactSubmit}>
+          <h3>Solicita información</h3>
+          <p>Completa estos datos y prepara tu mensaje.</p>
+          <label htmlFor="contact-name">Nombre<input id="contact-name" name="name" autoComplete="name" placeholder="Tu nombre" required /></label>
+          <label htmlFor="contact-email">Correo electrónico (opcional)<input id="contact-email" name="email" type="email" autoComplete="email" placeholder="nombre@correo.com" /></label>
+          <label htmlFor="contact-service">¿Qué servicio te interesa?
+            <select id="contact-service" name="service" value={contactService} onChange={(event) => setContactService(event.target.value)} required>
+              <option value="">Selecciona un servicio</option>
+              <option>Declaración de renta - persona natural</option>
+              <option>Orientación tributaria - persona natural</option>
+              <option>Acompañamiento ante la DIAN</option>
+              <option>Revisoría fiscal y auditoría - empresa</option>
+              <option>Control interno y gestión de riesgos</option>
+              <option>Cumplimiento contable y tributario</option>
+            </select>
+          </label>
+          <label htmlFor="contact-message">¿Cómo podemos ayudarte?<textarea id="contact-message" name="message" rows="3" placeholder="Cuéntanos brevemente qué necesitas..." required /></label>
+          <button type="submit" className="button button-primary contact-submit">Continuar por WhatsApp <Icon name="message" size={16} /></button>
+          <small className="contact-privacy-note">WhatsApp se abrirá con el mensaje preparado. Tú decides si enviarlo.</small>
+        </form>
+      </section>
+
+      <footer className="marketing-footer">
+        <a className="brand marketing-brand" href="#inicio" aria-label="Volver al inicio">
+          <span className="brand-symbol">a</span>
+          <span className="brand-copy"><strong>auditpro<span>rf</span></strong><small>FISCAL & AUDITORÍA</small></span>
+        </a>
+        <span>© 2026 AuditPro RF · Asesoría contable y fiscal en Colombia</span>
+        <button type="button" onClick={() => setLoginOpen(true)}>Acceso clientes <Icon name="lock" size={13} /></button>
+      </footer>
+
+      {loginOpen && <div className="login-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLoginOpen(false) }}>
+        <section className="login-modal" role="dialog" aria-modal="true" aria-labelledby="login-modal-title">
+          <button ref={closeButtonRef} type="button" className="login-modal-close" aria-label="Cerrar inicio de sesión" onClick={() => setLoginOpen(false)}><Icon name="close" size={19} /></button>
+          <div className="auth-portal-label"><span><Icon name="lock" size={15} /></span>PORTAL DE CLIENTES</div>
           <span className="auth-form-overline">{mode === 'login' ? 'BIENVENIDO DE NUEVO' : 'COMIENZA TU ESPACIO DE TRABAJO'}</span>
-          <h2>{mode === 'login' ? 'Inicia sesión' : 'Crea tu cuenta'}</h2>
+          <h2 id="login-modal-title">{mode === 'login' ? 'Inicia sesión' : 'Crea tu cuenta'}</h2>
           <p className="auth-description">{mode === 'login' ? 'Ingresa tus credenciales para acceder a AuditPro RF.' : 'Regístrate para acceder a tus espacios de auditoría privados.'}</p>
           <form className="auth-form" onSubmit={handleSubmit}>
             {mode === 'register' && <label htmlFor="auth-name">Nombre completo<input id="auth-name" autoComplete="name" minLength={2} maxLength={80} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Ej. Andrés Martínez" /></label>}
@@ -241,10 +444,10 @@ function AuthScreen({ onAuthenticated }) {
             {error && <div className="auth-error" role="alert"><Icon name="shield" size={15} />{error}</div>}
             <button type="submit" className="button button-primary auth-submit" disabled={loading}>{loading ? 'Conectando...' : mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'} <Icon name="chevron" size={15} /></button>
           </form>
-          <div className="auth-switch">{mode === 'login' ? '¿Aún no tienes una cuenta?' : '¿Ya tienes una cuenta?'} <button onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login') }}>{mode === 'login' ? 'Crear cuenta' : 'Iniciar sesión'}</button></div>
-          <div className="auth-data-note"><Icon name="lock" size={14} /><span>Las empresas y los datos de auditoría están aislados por cuenta. Esta instancia usa empresas ficticias para demostración.</span></div>
-        </div>
-      </section>
+          <div className="auth-switch">{mode === 'login' ? '¿Aún no tienes una cuenta?' : '¿Ya tienes una cuenta?'} <button type="button" onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login') }}>{mode === 'login' ? 'Crear cuenta' : 'Iniciar sesión'}</button></div>
+          <div className="auth-data-note"><Icon name="lock" size={14} /><span>El acceso a tu espacio de trabajo es privado; cada cuenta mantiene su información separada.</span></div>
+        </section>
+      </div>}
     </main>
   )
 }
@@ -252,42 +455,37 @@ function AuthScreen({ onAuthenticated }) {
 function App() {
   const [sessionUser, setSessionUser] = useState(null)
   const [sessionLoading, setSessionLoading] = useState(true)
-  const [sessionError, setSessionError] = useState('')
-  const [sessionRetry, setSessionRetry] = useState(0)
 
   useEffect(() => {
     let active = true
     fetch('/api/auth/me', { credentials: 'same-origin' })
       .then(async (response) => {
         if (response.status === 401) return null
-        const payload = await response.json()
+        const payload = await readApiResponse(response)
         if (!response.ok) throw new Error(payload.error || 'No se pudo validar la sesión.')
         return payload.user
       })
       .then((user) => {
         if (!active) return
         setSessionUser(user)
-        setSessionError('')
       })
-      .catch((error) => {
-        if (active) setSessionError(error.message || 'No se pudo conectar con el backend.')
+      .catch(() => {
+        // The public landing stays available; login requests show connection errors on submit.
       })
       .finally(() => {
         if (active) setSessionLoading(false)
       })
     return () => { active = false }
-  }, [sessionRetry])
+  }, [])
 
   if (sessionLoading) {
     return <main className="auth-loading"><span className="brand-symbol">a</span><strong>Conectando con AuditPro RF...</strong></main>
   }
 
-  if (sessionError) {
-    return <main className="auth-loading"><span className="auth-error" role="alert">{sessionError}</span><button className="button button-primary" onClick={() => { setSessionLoading(true); setSessionRetry((value) => value + 1) }}>Reintentar conexión</button></main>
-  }
-
   if (!sessionUser) {
-    return <AuthScreen onAuthenticated={setSessionUser} />
+    return <AuthScreen
+      onAuthenticated={setSessionUser}
+    />
   }
 
   const logout = async () => {

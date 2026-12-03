@@ -16,5 +16,5 @@
 body { margin: 0; min-width: 360px; min-height: 100vh; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
-button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #bfdbfe; outline-offset: 2px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #bfdbfe; outline-offset: 2px; }
 ::selection { color: #123b81; background: #dbeafe; }
