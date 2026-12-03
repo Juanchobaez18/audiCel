@@ -6,7 +6,7 @@ import { rateLimit } from 'express-rate-limit'
 import helmet from 'helmet'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
-import { createDemoWorkspace, demoCompanies } from './demoData.js'
+import { createWorkspace } from './workspaceData.js'
 import { accountCategories, cashFlowGroups, equityMovementTypes } from '../shared/financialReports.js'
 
 const sessionCookie = 'auditpro_session'
@@ -196,26 +196,15 @@ export function createApp({ pool, jwtSecret, production = false }) {
     const { name, password } = parsed.data
     const email = parsed.data.email.toLowerCase()
     const passwordHash = await bcrypt.hash(password, 12)
-    const user = { id: randomUUID(), name, email }
+    const user = { id: randomUUID(), name, email, role: 'owner' }
     const client = await pool.connect()
 
     try {
       await client.query('BEGIN')
       await client.query(
-        'INSERT INTO users (id, name, email, password_hash) VALUES ($1, $2, $3, $4)',
-        [user.id, user.name, user.email, passwordHash],
+        'INSERT INTO users (id, name, email, password_hash, role) VALUES ($1, $2, $3, $4, $5)',
+        [user.id, user.name, user.email, passwordHash, user.role],
       )
-
-      for (const company of demoCompanies) {
-        await client.query(
-          'INSERT INTO memberships (user_id, company_id, role) VALUES ($1, $2, $3)',
-          [user.id, company.id, 'owner'],
-        )
-        await client.query(
-          'INSERT INTO audit_workspaces (user_id, company_id, data) VALUES ($1, $2, $3::jsonb)',
-          [user.id, company.id, JSON.stringify(createDemoWorkspace(company.id))],
-        )
-      }
       await client.query('COMMIT')
     } catch (error) {
       await client.query('ROLLBACK')
@@ -239,7 +228,7 @@ export function createApp({ pool, jwtSecret, production = false }) {
 
     try {
       const result = await pool.query(
-        'SELECT id, name, email, password_hash FROM users WHERE lower(email) = $1',
+        'SELECT id, name, email, password_hash, role FROM users WHERE lower(email) = $1',
         [parsed.data.email.toLowerCase()],
       )
       const account = result.rows[0]
@@ -251,7 +240,7 @@ export function createApp({ pool, jwtSecret, production = false }) {
         return response.status(401).json({ error: 'Correo electrónico o contraseña incorrectos.' })
       }
 
-      const user = { id: account.id, name: account.name, email: account.email }
+      const user = { id: account.id, name: account.name, email: account.email, role: account.role }
       issueSession(response, user, jwtSecret, production)
       return response.json({ user })
     } catch (error) {
@@ -272,7 +261,7 @@ export function createApp({ pool, jwtSecret, production = false }) {
   app.get('/api/auth/me', requireAuthentication, async (request, response, next) => {
     try {
       const result = await pool.query(
-        'SELECT id, name, email FROM users WHERE id = $1',
+        'SELECT id, name, email, role FROM users WHERE id = $1',
         [request.user.id],
       )
       if (!result.rows[0]) {
@@ -320,7 +309,7 @@ export function createApp({ pool, jwtSecret, production = false }) {
     try {
       await client.query('BEGIN')
       const auditor = await client.query(
-        "SELECT 1 FROM memberships WHERE user_id = $1 AND role = 'auditor' LIMIT 1",
+        "SELECT 1 FROM users WHERE id = $1 AND role = 'auditor'",
         [request.user.id],
       )
       if (!auditor.rows[0]) {
@@ -355,7 +344,7 @@ export function createApp({ pool, jwtSecret, production = false }) {
       )
       await client.query(
         'INSERT INTO audit_workspaces (user_id, company_id, data) VALUES ($1, $2, $3::jsonb)',
-        [request.user.id, id, JSON.stringify(createDemoWorkspace(id))],
+        [request.user.id, id, JSON.stringify(createWorkspace())],
       )
       await client.query('COMMIT')
       return response.status(201).json({ company: { ...company.rows[0], ...company.rows[0].metadata, role: 'auditor' } })

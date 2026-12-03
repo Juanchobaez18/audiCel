@@ -15,7 +15,7 @@ Copy-Item .env.example .env
 docker compose up -d
 ```
 
-Antes de iniciar la app, cambia `JWT_SECRET` en `.env` por una clave aleatoria de al menos 32 caracteres. La API crea el esquema e inicializa las empresas de demostración al arrancar.
+Antes de iniciar la app, cambia `JWT_SECRET` en `.env` por una clave aleatoria de al menos 32 caracteres. La API aplica las migraciones al arrancar y no crea empresas de demostración. La migración 003 elimina las tres empresas de ejemplo y sus expedientes/documentos asociados; conserva las demás empresas y cuentas.
 
 ```powershell
 npm run dev
@@ -26,13 +26,13 @@ pgAdmin estará en `http://localhost:5050`; usa `PGADMIN_DEFAULT_EMAIL` y `PGADM
 
 ## Uso del prototipo
 
-Inicia sesión con una cuenta que tenga el rol de auditor. El auditor puede crear empresas manualmente; no hay registro ni acceso para clientes. Las empresas ficticias precargadas son solo datos de demostración.
+Inicia sesión con la cuenta del auditor. El auditor puede crear empresas manualmente; no hay portal de acceso para clientes. Las cuentas nuevas no reciben permisos de auditor.
 
 Desde una empresa, abre **Documentos del expediente** para seleccionar una categoría y cargar varios archivos. Se permiten PDF, Excel, CSV, Word, TXT e imágenes PNG/JPG, con un máximo de 25 MB por archivo. El contenido binario se guarda en PostgreSQL y el auditor puede listar y descargar los documentos.
 
 El prototipo no extrae cifras de los archivos. En **Balances y cédulas sumarias**, agrega cuentas y registra importes mensuales en pesos colombianos: movimientos del mes para ingresos, costos y gastos, y saldos al cierre para activos, pasivos y patrimonio. Clasifica cada cuenta para incluirla en los estados. **Informes financieros** prepara borradores mensuales o anuales del estado de resultados, situación financiera, flujos de efectivo (estimación indirecta), cambios en el patrimonio, notas y anexos, y hallazgos de control interno. Puedes imprimirlos o guardarlos como PDF desde el navegador. Los vacíos se tratan como cero en algunos cálculos y se señalan para revisión; valida las cifras, saldos de apertura, clasificación y conciliaciones antes de presentar cualquier informe.
 
-También puedes registrar procedimientos, notas y hallazgos. Las cifras y los dictámenes de las empresas de demostración son ejemplos; las cuentas de empresas nuevas empiezan sin clasificar. No uses este prototipo para información confidencial ni lo expongas a Internet: requiere una revisión de seguridad antes de cualquier uso productivo.
+También puedes registrar procedimientos, notas y hallazgos. Las empresas y sus cuentas empiezan vacías y sin clasificar. No uses este prototipo para información confidencial ni lo expongas a Internet: requiere una revisión de seguridad antes de cualquier uso productivo.
 
 Los expedientes (hallazgos, riesgos, materialidad y notas) también se guardan en PostgreSQL. La sesión usa una cookie HttpOnly y SameSite Strict. Las migraciones se aplican al arrancar la API.
 

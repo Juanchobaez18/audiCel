@@ -4,7 +4,7 @@ import { DataType, newDb } from 'pg-mem'
 import request from 'supertest'
 import { createApp } from './app.js'
 import { initializeDatabase } from './db.js'
-import { createDemoWorkspace } from './demoData.js'
+import { createWorkspace } from './workspaceData.js'
 
 const database = newDb()
 database.public.registerFunction({
@@ -50,7 +50,7 @@ test('autentica cuentas y mantiene sus espacios de trabajo aislados', async (t) 
     assert.equal(invalidRegistration.status, 400)
   })
 
-  await t.test('registra una cuenta y asigna empresas de demostración', async () => {
+  await t.test('registra una cuenta sin empresas precargadas', async () => {
     const registration = await firstAccount.post('/api/auth/register').send({
       name: 'Ana Auditora',
       email: 'ana@example.com',
@@ -58,16 +58,17 @@ test('autentica cuentas y mantiene sus espacios de trabajo aislados', async (t) 
     })
     assert.equal(registration.status, 201)
     assert.equal(registration.body.user.email, 'ana@example.com')
+    assert.equal(registration.body.user.role, 'owner')
 
     const companies = await firstAccount.get('/api/companies')
     assert.equal(companies.status, 200)
-    assert.equal(companies.body.companies.length, 3)
+    assert.deepEqual(companies.body.companies, [])
   })
 
   await t.test('el auditor crea empresas y guarda documentos reales', async () => {
     const identity = await firstAccount.get('/api/auth/me')
     await pool.query(
-      "UPDATE memberships SET role = 'auditor' WHERE user_id = $1",
+      "UPDATE users SET role = 'auditor' WHERE id = $1",
       [identity.body.user.id],
     )
 
@@ -115,7 +116,7 @@ test('autentica cuentas y mantiene sus espacios de trabajo aislados', async (t) 
   })
 
   await t.test('guarda expedientes y rechaza el acceso a empresas no asignadas', async () => {
-    const companyId = 'inversiones-andinas'
+    const companyId = createdCompanyId
     const manualBalances = [{
       id: 'balance-row-1',
       code: '1105',
@@ -123,7 +124,7 @@ test('autentica cuentas y mantiene sus espacios de trabajo aislados', async (t) 
       previous: 120000,
       current: 150000,
     }]
-    const workspace = { ...createDemoWorkspace(companyId), notes: 'Conciliación revisada.', manualBalances }
+    const workspace = { ...createWorkspace(), notes: 'Conciliación revisada.', manualBalances }
     const saved = await firstAccount
       .put(`/api/companies/${companyId}/workspace`)
       .send(workspace)
@@ -188,7 +189,7 @@ test('autentica cuentas y mantiene sus espacios de trabajo aislados', async (t) 
     assert.equal(forbiddenDocuments.status, 404)
 
     const otherWorkspace = await secondAccount.get('/api/workspaces')
-    assert.equal(otherWorkspace.body.workspaces['inversiones-andinas'].notes, '')
+    assert.deepEqual(otherWorkspace.body.workspaces, {})
 
     const login = request.agent(app)
     const loggedIn = await login.post('/api/auth/login').send({

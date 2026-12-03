@@ -42,54 +42,6 @@ const maxDocumentSizeBytes = 25 * 1024 * 1024
 const documentCategories = ['Contabilidad', 'Estados financieros', 'Tributario', 'Soportes', 'Societario', 'Otros']
 const acceptedDocumentTypes = '.pdf,.xls,.xlsx,.csv,.doc,.docx,.txt,.png,.jpg,.jpeg'
 
-const demoCompanies = [
-  {
-    id: 'inversiones-andinas',
-    name: 'Inversiones Andinas S.A.S.',
-    nit: '900.452.118-3',
-    initials: 'IA',
-    color: 'blue',
-    progress: 72,
-    reconciliation: 'Pendiente',
-    revenue: 4280,
-    expenses: 3160,
-    assets: 8650000000,
-    income: 12800000000,
-    equity: 4920000000,
-    balances: [1840000000, 2130000000, 1280000000, 942000000, 4280000000],
-  },
-  {
-    id: 'transportes-boyaca',
-    name: 'Transportes Boyacá Ltda.',
-    nit: '891.800.412-1',
-    initials: 'TB',
-    color: 'green',
-    progress: 54,
-    reconciliation: 'En revisión',
-    revenue: 3620,
-    expenses: 2940,
-    assets: 6420000000,
-    income: 9750000000,
-    equity: 3160000000,
-    balances: [962000000, 1480000000, 830000000, 1070000000, 3620000000],
-  },
-  {
-    id: 'clinica-del-valle',
-    name: 'Clínica del Valle S.A.',
-    nit: '800.123.987-5',
-    initials: 'CV',
-    color: 'violet',
-    progress: 89,
-    reconciliation: 'Conciliado',
-    revenue: 5180,
-    expenses: 4010,
-    assets: 11900000000,
-    income: 16300000000,
-    equity: 6340000000,
-    balances: [2310000000, 2940000000, 1820000000, 1310000000, 5180000000],
-  },
-]
-
 const navigation = [
   { id: 'dashboard', label: 'Dashboard general', icon: 'grid', group: 'GENERAL' },
   { id: 'planeacion', label: 'Planeación y materialidad', icon: 'target', tag: 'NIA', group: 'AUDITORÍA' },
@@ -108,20 +60,6 @@ const baseRisks = [
   { cycle: 'Impuestos', account: '24 · Impuestos por pagar', risk: 'Alto', impact: 'Cumplimiento fiscal', status: 'En evaluación' },
 ]
 
-const demoFindings = {
-  'inversiones-andinas': [
-    { title: 'Conciliaciones bancarias pendientes', account: 'Efectivo y equivalentes', risk: 'Alto', recommendation: 'Realizar conciliaciones mensuales y documentar su revisión.' },
-    { title: 'Diferencias en anticipos a proveedores', account: 'Deudores', risk: 'Medio', recommendation: 'Depurar saldos antiguos y solicitar confirmación a terceros.' },
-    { title: 'Soportes de gastos incompletos', account: 'Gastos operacionales', risk: 'Bajo', recommendation: 'Fortalecer el archivo de soportes antes de cada cierre.' },
-  ],
-  'transportes-boyaca': [
-    { title: 'Soportes de gastos incompletos', account: 'Gastos operacionales', risk: 'Bajo', recommendation: 'Fortalecer el archivo de soportes antes de cada cierre.' },
-    { title: 'Diferencias en anticipos de viaje', account: 'Deudores', risk: 'Alto', recommendation: 'Conciliar anticipos pendientes y actualizar los soportes del personal.' },
-  ],
-  'clinica-del-valle': [
-    { title: 'Validación de provisiones laborales', account: 'Obligaciones laborales', risk: 'Medio', recommendation: 'Documentar el recálculo de provisiones al cierre del periodo.' },
-  ],
-}
 const defaultFindingForm = {
   title: '',
   account: 'Efectivo y equivalentes',
@@ -147,10 +85,22 @@ const defaultWorkspace = {
     current: null,
   }],
 }
-const createDemoWorkspace = (companyId) => ({
+const createEmptyWorkspace = () => ({
   ...defaultWorkspace,
-  findings: demoFindings[companyId] || [],
 })
+
+const emptyCompany = {
+  id: '',
+  name: '',
+  nit: '',
+  initials: '',
+  color: 'blue',
+  role: '',
+  assets: 0,
+  income: 0,
+  equity: 0,
+  balances: [],
+}
 
 const accounts = [
   { code: '11', name: 'Efectivo y equivalentes' },
@@ -552,9 +502,9 @@ function App() {
 }
 
 function WorkspaceDashboard({ user, onLogout }) {
-  const [companies, setCompanies] = useState(demoCompanies)
-  const [workspaces, setWorkspaces] = useState(() => Object.fromEntries(demoCompanies.map((company) => [company.id, createDemoWorkspace(company.id)])))
-  const [activeCompany, setActiveCompany] = useState(demoCompanies[0].id)
+  const [companies, setCompanies] = useState([])
+  const [workspaces, setWorkspaces] = useState({})
+  const [activeCompany, setActiveCompany] = useState('')
   const [workspaceLoading, setWorkspaceLoading] = useState(true)
   const [workspaceError, setWorkspaceError] = useState('')
   const [workspaceRetry, setWorkspaceRetry] = useState(0)
@@ -677,12 +627,12 @@ function WorkspaceDashboard({ user, onLogout }) {
     return results.every(Boolean)
   }
 
-  const company = companies.find((item) => item.id === activeCompany) || companies[0] || demoCompanies[0]
-  const isDemoCompany = demoCompanies.some((item) => item.id === company.id)
-  const canCreateCompany = companies.some((item) => item.role === 'auditor')
+  const company = companies.find((item) => item.id === activeCompany) || companies[0] || emptyCompany
+  const isDemoCompany = Boolean(company.isDemo)
+  const canCreateCompany = user.role === 'auditor'
   const canManageDocuments = company.role === 'auditor'
   const documentsLoading = Boolean(activeCompany && documentsLoadedFor !== activeCompany)
-  const workspace = workspaces[company.id] || createDemoWorkspace(company.id)
+  const workspace = workspaces[company.id] || createEmptyWorkspace()
   const { period, materialityBase, materialityRate, riskStatuses, marks, notes, findings, findingForm } = workspace
   const financialAccounts = useMemo(
     () => Array.isArray(workspace.financialAccounts) ? workspace.financialAccounts : migrateManualBalances(workspace),
@@ -692,6 +642,15 @@ function WorkspaceDashboard({ user, onLogout }) {
     () => buildFinancialReports(financialAccounts, { year: period, month: selectedMonth, frequency: reportFrequency }),
     [financialAccounts, period, selectedMonth, reportFrequency],
   )
+  const risks = baseRisks.map((risk, index) => ({
+    ...risk,
+    status: riskStatuses[index] ? 'Revisado' : 'En evaluación',
+  }))
+  const base = { assets: company.assets, income: company.income, equity: company.equity }[materialityBase]
+  const materiality = Math.round(base * (materialityRate / 100))
+  const dueDigit = Number(company.nit.split('-')[0].replace(/\D/g, '').slice(-1))
+  const nextDueDay = String([10, 11, 12, 13, 14, 15, 16, 17, 18, 19][dueDigit] || 18).padStart(2, '0')
+  const nextDueMonth = 'Jun'
   const activeFindings = findings
   const updateWorkspace = (updates) => {
     const nextWorkspace = { ...workspace, ...updates }
@@ -740,23 +699,8 @@ function WorkspaceDashboard({ user, onLogout }) {
       monthlyValues: { ...account.monthlyValues, [monthKey]: amount },
     })
   }
-  const risks = baseRisks.map((risk, index) => ({
-    ...risk,
-    status: riskStatuses[index] ? 'Revisado' : 'En evaluación',
-  }))
-  const base = { assets: company.assets, income: company.income, equity: company.equity }[materialityBase]
-  const materiality = Math.round(base * (materialityRate / 100))
-  const dueDigit = Number(company.nit.split('-')[0].replace(/\D/g, '').slice(-1))
-  const nextDueDay = String([10, 11, 12, 13, 14, 15, 16, 17, 18, 19][dueDigit] || 18).padStart(2, '0')
-  const nextDueMonth = 'Jun'
-  const persistenceLabel = syncStatus === 'error'
-    ? 'Error al sincronizar'
-    : syncStatus === 'saving'
-      ? 'Guardando...'
-      : 'Sincronizado'
-
   const balanceRows = useMemo(() => accounts.map((account, index) => {
-    const current = company.balances[index]
+    const current = company.balances[index] || 0
     const previous = Math.round(current / [1.12, 0.94, 1.18, 0.89, 1.16][index])
     return { ...account, previous, current, variation: current - previous, percent: previous ? ((current - previous) / previous) * 100 : 0 }
   }), [company])
@@ -767,6 +711,13 @@ function WorkspaceDashboard({ user, onLogout }) {
       gastos: Math.round([0.62, 0.72, 0.67, 0.79, 0.86, 0.65][index] * company.expenses),
     })),
   [company])
+  const persistenceLabel = !company.id
+    ? 'Sin expediente activo'
+    : syncStatus === 'error'
+    ? 'Error al sincronizar'
+    : syncStatus === 'saving'
+      ? 'Guardando...'
+      : 'Sincronizado'
 
   const changeCompany = (companyId) => {
     setActiveCompany(companyId)
@@ -788,7 +739,7 @@ function WorkspaceDashboard({ user, onLogout }) {
         body: JSON.stringify(companyForm),
       })
       setCompanies((current) => [...current, createdCompany].sort((a, b) => a.name.localeCompare(b.name, 'es')))
-      setWorkspaces((current) => ({ ...current, [createdCompany.id]: createDemoWorkspace(createdCompany.id) }))
+      setWorkspaces((current) => ({ ...current, [createdCompany.id]: createEmptyWorkspace() }))
       setActiveCompany(createdCompany.id)
       setDocumentItems([])
       setDocumentError('')
@@ -864,6 +815,38 @@ function WorkspaceDashboard({ user, onLogout }) {
   }
 
   const renderDashboard = () => {
+    if (!company.id) {
+      return (
+        <>
+          <div className="welcome-row">
+            <div>
+              <div className="eyebrow"><span className="eyebrow-dot" /> PANEL DE AUDITORÍA</div>
+              <h1>Tu dashboard está listo</h1>
+              <p className="welcome-subtitle">Aún no hay empresas registradas. Crea la primera para iniciar un expediente.</p>
+            </div>
+            {canCreateCompany && <button className="button button-primary" onClick={() => { setCompanyFormError(''); setCompanyModalOpen(true) }}><Icon name="plus" size={15} /> Crear primera empresa</button>}
+          </div>
+          <section className="manual-company-summary" aria-label="Resumen del dashboard">
+            <article className="panel manual-summary-card">
+              <span className="kpi-icon kpi-blue"><Icon name="building" size={17} /></span>
+              <strong>0</strong>
+              <span>Empresas registradas</span>
+            </article>
+            <article className="panel manual-summary-card">
+              <span className="kpi-icon kpi-green"><Icon name="folder" size={17} /></span>
+              <strong>0</strong>
+              <span>Documentos cargados</span>
+            </article>
+            <article className="panel manual-summary-note">
+              <strong>Comienza creando una empresa</strong>
+              <p>Después podrás cargar documentos, ingresar cifras mes a mes y preparar los informes financieros.</p>
+              {canCreateCompany && <button className="text-button" onClick={() => { setCompanyFormError(''); setCompanyModalOpen(true) }}>Crear empresa <Icon name="chevron" size={13} /></button>}
+            </article>
+          </section>
+        </>
+      )
+    }
+
     if (!isDemoCompany) {
       return (
         <>
@@ -1320,6 +1303,7 @@ function WorkspaceDashboard({ user, onLogout }) {
   }
 
   const renderPage = () => {
+    if (!company.id) return renderDashboard()
     if (activePage === 'planeacion') return renderPlanning()
     if (activePage === 'balances') return renderBalances()
     if (activePage === 'hallazgos') return renderFindings()
@@ -1340,6 +1324,23 @@ function WorkspaceDashboard({ user, onLogout }) {
     }
   }
 
+  const renderCompanyModal = () => companyModalOpen && (
+    <div className="login-modal-backdrop">
+      <section className="login-modal company-modal" role="dialog" aria-modal="true" aria-labelledby="create-company-title">
+        <button className="login-modal-close" type="button" aria-label="Cerrar" onClick={() => setCompanyModalOpen(false)}><Icon name="close" size={17} /></button>
+        <span className="auth-form-overline">GESTIÓN DEL EXPEDIENTE</span>
+        <h2 id="create-company-title">Crear empresa</h2>
+        <p className="auth-description">Registra la empresa y empieza a organizar los documentos que te entregue el cliente.</p>
+        <form className="auth-form" onSubmit={handleCreateCompany}>
+          <label>Razón social<input value={companyForm.name} onChange={(event) => setCompanyForm((current) => ({ ...current, name: event.target.value }))} autoComplete="organization" maxLength={150} required /></label>
+          <label>NIT<input value={companyForm.nit} onChange={(event) => setCompanyForm((current) => ({ ...current, nit: event.target.value }))} inputMode="numeric" maxLength={30} placeholder="900.123.456-7" required /></label>
+          {companyFormError && <div className="auth-error" role="alert"><Icon name="shield" size={15} />{companyFormError}</div>}
+          <button className="button button-primary auth-submit" type="submit" disabled={companySaving}>{companySaving ? 'Creando empresa...' : 'Crear empresa'}</button>
+        </form>
+      </section>
+    </div>
+  )
+
   if (workspaceLoading) {
     return <main className="auth-loading"><span className="brand-symbol">a</span><strong>Cargando empresas y expedientes...</strong></main>
   }
@@ -1354,28 +1355,22 @@ function WorkspaceDashboard({ user, onLogout }) {
     <div className="app-shell min-h-screen">
       <aside className="sidebar">
         <div className="brand"><span className="brand-symbol">a</span><span className="brand-copy"><strong>auditpro<span>rf</span></strong><small>FISCAL & AUDITORÍA</small></span></div>
-        <div className="company-select-wrap"><span className="nav-section-label company-label">EMPRESA ACTIVA</span><button className={`company-select ${companyMenu ? 'company-select-open' : ''}`} onClick={() => setCompanyMenu(!companyMenu)} aria-expanded={companyMenu}><span className={`company-avatar company-${company.color}`}>{company.initials}</span><span className="company-select-info"><strong>{company.name}</strong><small>NIT {company.nit}</small></span><Icon name="down" size={15} /></button>{companyMenu && <div className="company-menu">{companies.map((item) => <button className={`company-menu-item ${activeCompany === item.id ? 'company-menu-active' : ''}`} key={item.id} onClick={() => changeCompany(item.id)}><span className={`company-avatar company-${item.color}`}>{item.initials}</span><span><strong>{item.name}</strong><small>NIT {item.nit}</small></span>{activeCompany === item.id && <Icon name="check" size={15} />}</button>)}</div>}{canCreateCompany && <button className="company-create-button" onClick={() => { setCompanyFormError(''); setCompanyModalOpen(true) }}><Icon name="plus" size={14} /> Crear empresa</button>}</div>
-        <nav className="sidebar-nav" aria-label="Navegación principal">{['GENERAL', 'AUDITORÍA', 'ENTREGABLES'].map((group) => <div className="nav-group" key={group}><span className="nav-section-label">{group}</span>{navigation.filter((item) => item.group === group).map((item) => <button className={`nav-item ${activePage === item.id ? 'nav-item-active' : ''}`} key={item.id} onClick={() => setActivePage(item.id)}><Icon name={item.icon} size={17} /><span>{item.label}</span>{item.tag && <small>{item.tag}</small>}</button>)}</div>)}</nav>
+        <div className="company-select-wrap">
+          <span className="nav-section-label company-label">EMPRESA ACTIVA</span>
+          {company.id
+            ? <button className={`company-select ${companyMenu ? 'company-select-open' : ''}`} onClick={() => setCompanyMenu(!companyMenu)} aria-expanded={companyMenu}><span className={`company-avatar company-${company.color}`}>{company.initials}</span><span className="company-select-info"><strong>{company.name}</strong><small>NIT {company.nit}</small></span><Icon name="down" size={15} /></button>
+            : <div className="company-select company-select-empty"><span className="company-avatar company-blue"><Icon name="building" size={15} /></span><span className="company-select-info"><strong>Sin empresa activa</strong><small>Crea la primera empresa</small></span></div>}
+          {companyMenu && <div className="company-menu">{companies.map((item) => <button className={`company-menu-item ${activeCompany === item.id ? 'company-menu-active' : ''}`} key={item.id} onClick={() => changeCompany(item.id)}><span className={`company-avatar company-${item.color}`}>{item.initials}</span><span><strong>{item.name}</strong><small>NIT {item.nit}</small></span>{activeCompany === item.id && <Icon name="check" size={15} />}</button>)}</div>}
+          {canCreateCompany && <button className="company-create-button" onClick={() => { setCompanyFormError(''); setCompanyModalOpen(true) }}><Icon name="plus" size={14} /> Crear empresa</button>}
+        </div>
+        <nav className="sidebar-nav" aria-label="Navegación principal">{['GENERAL', 'AUDITORÍA', 'ENTREGABLES'].map((group) => <div className="nav-group" key={group}><span className="nav-section-label">{group}</span>{navigation.filter((item) => item.group === group).map((item) => <button className={`nav-item ${activePage === item.id ? 'nav-item-active' : ''}`} key={item.id} onClick={() => setActivePage(item.id)} disabled={!company.id && item.id !== 'dashboard'}><Icon name={item.icon} size={17} /><span>{item.label}</span>{item.tag && <small>{item.tag}</small>}</button>)}</div>)}</nav>
         <div className="sidebar-bottom"><div className="help-card"><span className="help-icon"><Icon name="spark" size={16} /></span><strong>¿Necesitas ayuda?</strong><span>Estamos aquí para ti.</span><button onClick={() => window.alert('El equipo de soporte se pondrá en contacto contigo.')}>Contactar soporte <Icon name="chevron" size={13} /></button></div><button className="profile-button" onClick={handleLogout} title="Cerrar sesión"><span className="profile-avatar">{userInitials}</span><span><strong>{user.name}</strong><small>Cerrar sesión</small></span><Icon name="dots" size={16} /></button></div>
       </aside>
       <main className="main-area">
         <header className="topbar"><div className="breadcrumb"><span>Workspace</span><Icon name="chevron" size={14} /><strong>{pageTitle}</strong></div><div className="topbar-actions"><span className="secure-label"><Icon name="lock" size={13} /> Entorno seguro</span><span className={`save-indicator ${syncStatus === 'error' ? 'save-indicator-error' : ''}`} title={syncError || 'Los cambios se sincronizan con PostgreSQL.'}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={13} /> {persistenceLabel}</span><button className="icon-button notification-button" aria-label="Notificaciones" onClick={() => window.alert('No tienes notificaciones nuevas.')}><Icon name="bell" size={18} /><i /></button><span className="topbar-divider" /><span className="topbar-avatar">{userInitials}</span></div></header>
-        <div className="content-area">{syncError && <div className="storage-error-banner" role="alert"><Icon name="shield" size={16} /><span>{syncError}</span><button className="button button-outline button-small" onClick={() => updateWorkspace({})}>Reintentar guardado</button></div>}{renderPage()}<footer className="app-footer"><span>© 2026 AuditPro RF · Revisoría fiscal con propósito</span><span>{syncStatus === 'error' ? 'Hay cambios pendientes de sincronización.' : 'Expediente sincronizado con PostgreSQL.'} <span className="footer-flag">●</span></span></footer></div>
+        <div className="content-area">{syncError && <div className="storage-error-banner" role="alert"><Icon name="shield" size={16} /><span>{syncError}</span><button className="button button-outline button-small" onClick={() => updateWorkspace({})}>Reintentar guardado</button></div>}{renderPage()}<footer className="app-footer"><span>© 2026 AuditPro RF · Revisoría fiscal con propósito</span><span>{syncStatus === 'error' ? 'Hay cambios pendientes de sincronización.' : company.id ? 'Expediente sincronizado con PostgreSQL.' : 'Crea una empresa para empezar a trabajar.'} <span className="footer-flag">●</span></span></footer></div>
       </main>
-      {companyModalOpen && <div className="login-modal-backdrop">
-        <section className="login-modal company-modal" role="dialog" aria-modal="true" aria-labelledby="create-company-title">
-          <button className="login-modal-close" type="button" aria-label="Cerrar" onClick={() => setCompanyModalOpen(false)}><Icon name="close" size={17} /></button>
-          <span className="auth-form-overline">GESTIÓN DEL EXPEDIENTE</span>
-          <h2 id="create-company-title">Crear empresa</h2>
-          <p className="auth-description">Registra la empresa y empieza a organizar los documentos que te entregue el cliente.</p>
-          <form className="auth-form" onSubmit={handleCreateCompany}>
-            <label>Razón social<input value={companyForm.name} onChange={(event) => setCompanyForm((current) => ({ ...current, name: event.target.value }))} autoComplete="organization" maxLength={150} required /></label>
-            <label>NIT<input value={companyForm.nit} onChange={(event) => setCompanyForm((current) => ({ ...current, nit: event.target.value }))} inputMode="numeric" maxLength={30} placeholder="900.123.456-7" required /></label>
-            {companyFormError && <div className="auth-error" role="alert"><Icon name="shield" size={15} />{companyFormError}</div>}
-            <button className="button button-primary auth-submit" type="submit" disabled={companySaving}>{companySaving ? 'Creando empresa...' : 'Crear empresa'}</button>
-          </form>
-        </section>
-      </div>}
+      {renderCompanyModal()}
     </div>
   )
 }
