@@ -22,6 +22,7 @@ npm run dev
 ```
 
 La aplicación web estará en `http://localhost:5173`; Express escucha en `http://localhost:3001`. Vite reenvía las peticiones `/api` al backend.
+pgAdmin estará en `http://localhost:5050`; usa `PGADMIN_DEFAULT_EMAIL` y `PGADMIN_DEFAULT_PASSWORD` de `.env`. Para registrar PostgreSQL en pgAdmin, usa el host `db`, puerto `5432`, base de datos `auditpro`, usuario `auditpro` y la contraseña definida en `docker-compose.yml`.
 
 ## Cuenta y datos
 
