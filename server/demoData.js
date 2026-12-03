@@ -78,5 +78,12 @@ export function createDemoWorkspace(companyId) {
       recommendation: '',
     },
     uploadedFiles: [],
+    manualBalances: [{
+      id: 'manual-balance-1',
+      code: '',
+      name: '',
+      previous: null,
+      current: null,
+    }],
   }
 }

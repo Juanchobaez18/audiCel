@@ -31,6 +31,9 @@ import './App.css'
 
 const RevenueChart = lazy(() => import('./RevenueChart.jsx'))
 const contactWhatsApp = '573124764986'
+const maxDocumentSizeBytes = 25 * 1024 * 1024
+const documentCategories = ['Contabilidad', 'Estados financieros', 'Tributario', 'Soportes', 'Societario', 'Otros']
+const acceptedDocumentTypes = '.pdf,.xls,.xlsx,.csv,.doc,.docx,.txt,.png,.jpg,.jpeg'
 
 const demoCompanies = [
   {
@@ -86,7 +89,7 @@ const navigation = [
   { id: 'balances', label: 'Balances y cédulas sumarias', icon: 'ledger', group: 'AUDITORÍA' },
   { id: 'hallazgos', label: 'Hallazgos y control interno', icon: 'shield', group: 'AUDITORÍA' },
   { id: 'dictamen', label: 'Generador de dictámenes', icon: 'file', tag: 'NIA 700', group: 'ENTREGABLES' },
-  { id: 'portal', label: 'Portal documental cliente', icon: 'folder', group: 'ENTREGABLES' },
+  { id: 'portal', label: 'Documentos del expediente', icon: 'folder', group: 'ENTREGABLES' },
 ]
 
 const baseRisks = [
@@ -128,6 +131,13 @@ const defaultWorkspace = {
   findings: [],
   findingForm: defaultFindingForm,
   uploadedFiles: [],
+  manualBalances: [{
+    id: 'manual-balance-1',
+    code: '',
+    name: '',
+    previous: null,
+    current: null,
+  }],
 }
 const createDemoWorkspace = (companyId) => ({
   ...defaultWorkspace,
@@ -148,6 +158,10 @@ const formatMoney = (value) =>
     currency: 'COP',
     maximumFractionDigits: 0,
   }).format(value)
+
+const formatFileSize = (bytes) => bytes >= 1024 * 1024
+  ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  : `${Math.max(1, Math.round(bytes / 1024))} KB`
 
 const icons = {
   grid: LayoutDashboard,
@@ -511,10 +525,19 @@ function WorkspaceDashboard({ user, onLogout }) {
   const saveRevisions = useRef(new Map())
   const [activePage, setActivePage] = useState('dashboard')
   const [companyMenu, setCompanyMenu] = useState(false)
+  const [companyModalOpen, setCompanyModalOpen] = useState(false)
+  const [companyForm, setCompanyForm] = useState({ name: '', nit: '' })
+  const [companyFormError, setCompanyFormError] = useState('')
+  const [companySaving, setCompanySaving] = useState(false)
   const [balanceImported, setBalanceImported] = useState(false)
   const [generated, setGenerated] = useState(false)
   const [portalFilter, setPortalFilter] = useState('Todos')
   const [documentSearch, setDocumentSearch] = useState('')
+  const [documentItems, setDocumentItems] = useState([])
+  const [documentsLoadedFor, setDocumentsLoadedFor] = useState('')
+  const [documentCategory, setDocumentCategory] = useState('Contabilidad')
+  const [documentError, setDocumentError] = useState('')
+  const [documentUploadStatus, setDocumentUploadStatus] = useState('')
 
   useEffect(() => {
     let active = true
@@ -539,6 +562,23 @@ function WorkspaceDashboard({ user, onLogout }) {
       for (const timer of timers.values()) clearTimeout(timer)
     }
   }, [user.id, workspaceRetry])
+
+  useEffect(() => {
+    if (!activeCompany) return undefined
+
+    let active = true
+    requestApi(`/api/companies/${encodeURIComponent(activeCompany)}/documents`)
+      .then(({ documents }) => {
+        if (active) setDocumentItems(documents)
+      })
+      .catch((error) => {
+        if (active) setDocumentError(error.message || 'No se pudieron cargar los documentos.')
+      })
+      .finally(() => {
+        if (active) setDocumentsLoadedFor(activeCompany)
+      })
+    return () => { active = false }
+  }, [activeCompany])
 
   const persistWorkspace = (companyId, data, revision) => {
     const previousSave = saveChains.current.get(companyId) || Promise.resolve(true)
@@ -595,13 +635,47 @@ function WorkspaceDashboard({ user, onLogout }) {
   }
 
   const company = companies.find((item) => item.id === activeCompany) || companies[0] || demoCompanies[0]
+  const isDemoCompany = demoCompanies.some((item) => item.id === company.id)
+  const canCreateCompany = companies.some((item) => item.role === 'auditor')
+  const canManageDocuments = company.role === 'auditor'
+  const documentsLoading = Boolean(activeCompany && documentsLoadedFor !== activeCompany)
   const workspace = workspaces[company.id] || createDemoWorkspace(company.id)
-  const { period, materialityBase, materialityRate, riskStatuses, marks, notes, findings, findingForm, uploadedFiles } = workspace
+  const { period, materialityBase, materialityRate, riskStatuses, marks, notes, findings, findingForm } = workspace
+  const manualBalances = workspace.manualBalances || defaultWorkspace.manualBalances
   const activeFindings = findings
   const updateWorkspace = (updates) => {
     const nextWorkspace = { ...workspace, ...updates }
     setWorkspaces((current) => ({ ...current, [company.id]: nextWorkspace }))
     queueWorkspaceSave(company.id, nextWorkspace)
+  }
+  const updateManualBalanceRow = (id, updates) => {
+    updateWorkspace({
+      manualBalances: manualBalances.map((row) => row.id === id ? { ...row, ...updates } : row),
+    })
+  }
+  const addManualBalanceRow = () => {
+    updateWorkspace({
+      manualBalances: [...manualBalances, {
+        id: `manual-balance-${crypto.randomUUID()}`,
+        code: '',
+        name: '',
+        previous: null,
+        current: null,
+      }],
+    })
+  }
+  const removeManualBalanceRow = (id) => {
+    updateWorkspace({ manualBalances: manualBalances.filter((row) => row.id !== id) })
+  }
+  const updateManualBalanceAmount = (id, field, event) => {
+    const rawValue = event.target.value
+    const amount = rawValue === '' ? null : Number(rawValue)
+    if (amount !== null && !Number.isSafeInteger(amount)) {
+      setSyncStatus('error')
+      setSyncError('Ingresa saldos en pesos enteros dentro del rango permitido.')
+      return
+    }
+    updateManualBalanceRow(id, { [field]: amount })
   }
   const risks = baseRisks.map((risk, index) => ({
     ...risk,
@@ -621,7 +695,7 @@ function WorkspaceDashboard({ user, onLogout }) {
   const balanceRows = useMemo(() => accounts.map((account, index) => {
     const current = company.balances[index]
     const previous = Math.round(current / [1.12, 0.94, 1.18, 0.89, 1.16][index])
-    return { ...account, previous, current, variation: current - previous, percent: ((current - previous) / previous) * 100 }
+    return { ...account, previous, current, variation: current - previous, percent: previous ? ((current - previous) / previous) * 100 : 0 }
   }), [company])
   const revenueData = useMemo(() =>
     ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun'].map((month, index) => ({
@@ -633,9 +707,76 @@ function WorkspaceDashboard({ user, onLogout }) {
 
   const changeCompany = (companyId) => {
     setActiveCompany(companyId)
+    setDocumentItems([])
+    setDocumentError('')
+    setDocumentUploadStatus('')
     setCompanyMenu(false)
     setGenerated(false)
     setBalanceImported(false)
+  }
+
+  const handleCreateCompany = async (event) => {
+    event.preventDefault()
+    setCompanyFormError('')
+    setCompanySaving(true)
+    try {
+      const { company: createdCompany } = await requestApi('/api/companies', {
+        method: 'POST',
+        body: JSON.stringify(companyForm),
+      })
+      setCompanies((current) => [...current, createdCompany].sort((a, b) => a.name.localeCompare(b.name, 'es')))
+      setWorkspaces((current) => ({ ...current, [createdCompany.id]: createDemoWorkspace(createdCompany.id) }))
+      setActiveCompany(createdCompany.id)
+      setDocumentItems([])
+      setDocumentError('')
+      setDocumentUploadStatus('')
+      setActivePage('dashboard')
+      setCompanyForm({ name: '', nit: '' })
+      setCompanyModalOpen(false)
+    } catch (error) {
+      setCompanyFormError(error.message || 'No se pudo crear la empresa.')
+    } finally {
+      setCompanySaving(false)
+    }
+  }
+
+  const handleDocumentUpload = async (event) => {
+    const input = event.currentTarget
+    const files = Array.from(input.files || [])
+    input.value = ''
+    if (files.length === 0) return
+
+    setDocumentError('')
+    let uploadedCount = 0
+    const failures = []
+    for (const file of files) {
+      if (file.size > maxDocumentSizeBytes) {
+        failures.push(`${file.name}: supera el límite de 25 MB.`)
+        continue
+      }
+
+      setDocumentUploadStatus(`Subiendo ${file.name}...`)
+      try {
+        const response = await fetch(`/api/companies/${encodeURIComponent(activeCompany)}/documents`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name),
+            'X-Document-Category': documentCategory,
+          },
+          body: file,
+        })
+        const payload = await readApiResponse(response)
+        if (!response.ok) throw new Error(payload?.error || 'No se pudo guardar el documento.')
+        setDocumentItems((current) => [payload.document, ...current])
+        uploadedCount += 1
+      } catch (error) {
+        failures.push(`${file.name}: ${error.message || 'no se pudo guardar.'}`)
+      }
+    }
+    setDocumentUploadStatus(uploadedCount ? `${uploadedCount} documento(s) guardado(s) en PostgreSQL.` : '')
+    if (failures.length) setDocumentError(failures.join(' '))
   }
 
   const pageTitle = navigation.find((item) => item.id === activePage)?.label || 'Dashboard general'
@@ -659,7 +800,40 @@ function WorkspaceDashboard({ user, onLogout }) {
     updateWorkspace({ riskStatuses: { ...riskStatuses, [key]: !riskStatuses[key] } })
   }
 
-  const renderDashboard = () => (
+  const renderDashboard = () => {
+    if (!isDemoCompany) {
+      return (
+        <>
+          <div className="welcome-row">
+            <div>
+              <div className="eyebrow"><span className="eyebrow-dot" /> EXPEDIENTE DE AUDITORÍA</div>
+              <h1>{company.name}</h1>
+              <p className="welcome-subtitle">NIT {company.nit} · Periodo de trabajo {period}</p>
+            </div>
+            <button className="button button-primary" onClick={() => setActivePage('portal')}><Icon name="upload" size={15} /> Abrir documentos</button>
+          </div>
+          <section className="manual-company-summary">
+            <article className="panel manual-summary-card">
+              <span className="kpi-icon kpi-blue"><Icon name="folder" size={17} /></span>
+              <strong>{documentItems.length}</strong>
+              <span>Documentos en el expediente</span>
+            </article>
+            <article className="panel manual-summary-card">
+              <span className="kpi-icon kpi-amber"><Icon name="shield" size={17} /></span>
+              <strong>{activeFindings.length}</strong>
+              <span>Hallazgos registrados</span>
+            </article>
+            <article className="panel manual-summary-note">
+              <strong>Expediente listo para completar</strong>
+              <p>Sube los soportes entregados por el cliente y registra manualmente tus cifras, procedimientos y hallazgos. El prototipo no extrae datos automáticamente de los archivos.</p>
+              <button className="text-button" onClick={() => setActivePage('hallazgos')}>Ir a hallazgos <Icon name="chevron" size={13} /></button>
+            </article>
+          </section>
+        </>
+      )
+    }
+
+    return (
     <>
       <div className="welcome-row">
         <div>
@@ -745,9 +919,26 @@ function WorkspaceDashboard({ user, onLogout }) {
         </div>
       </section>
     </>
-  )
+    )
+  }
 
-  const renderPlanning = () => (
+  const renderPlanning = () => {
+    if (!isDemoCompany) {
+      return (
+        <>
+          <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> AUDITORÍA <span className="eyebrow-separator">/</span> NIA 315 · NIA 320</div><h1>Planeación y materialidad</h1><p>Completa la planeación con base en los soportes de {company.name}.</p></div><button className="button button-primary" onClick={() => setActivePage('portal')}><Icon name="folder" size={15} /> Ver documentos</button></div>
+          <section className="panel manual-data-state">
+            <span className="empty-icon"><Icon name="target" size={22} /></span>
+            <h2>Planeación pendiente</h2>
+            <p>Ingresa los saldos en Balance de prueba. La calculadora de materialidad y la matriz de riesgos aún no están vinculadas a esos valores en este prototipo.</p>
+            <button className="button button-outline" onClick={() => setActivePage('portal')}><Icon name="upload" size={14} /> Revisar documentos</button>
+          </section>
+          <section className="panel workpaper-panel"><div className="panel-header"><div><h2>Notas de planeación</h2><p>Documenta el alcance, los procedimientos y el juicio profesional.</p></div><span className={`saved-badge ${syncStatus === 'error' ? 'saved-badge-error' : ''}`}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={12} />{syncStatus === 'saving' ? 'Guardando...' : syncStatus === 'error' ? 'Error al guardar' : 'Guardado en servidor'}</span></div><textarea className="workpaper-textarea" value={notes} onChange={(event) => updateWorkspace({ notes: event.target.value })} placeholder="Registra aquí las decisiones y procedimientos de planeación..." /><div className="workpaper-footer"><span>Periodo {period}</span><span>{notes.length} caracteres</span></div></section>
+        </>
+      )
+    }
+
+    return (
     <>
       <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> AUDITORÍA <span className="eyebrow-separator">/</span> NIA 315 · NIA 320</div><h1>Planeación y materialidad</h1><p>Define la materialidad de auditoría y prioriza los riesgos por ciclo contable.</p></div><button className="button button-outline" onClick={() => window.print()}><Icon name="download" size={15} /> Exportar planeación</button></div>
       <section className="planning-layout">
@@ -776,9 +967,48 @@ function WorkspaceDashboard({ user, onLogout }) {
         <div className="table-footnote">La evaluación de riesgos debe actualizarse cuando se identifiquen cambios significativos en la entidad.</div>
       </section>
     </>
-  )
+    )
+  }
 
-  const renderBalances = () => (
+  const renderBalances = () => {
+    if (!isDemoCompany) {
+      return (
+        <>
+          <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> AUDITORÍA <span className="eyebrow-separator">/</span> INFORMACIÓN FINANCIERA</div><h1>Balance de prueba</h1><p>Registra manualmente los saldos recibidos de {company.name}.</p></div><button className="button button-outline" onClick={() => setActivePage('portal')}><Icon name="folder" size={15} /> Ver documentos</button></div>
+          <section className="panel balance-table-panel manual-balance-panel">
+            <div className="panel-header">
+              <div><h2>Balance comparativo</h2><p>Ingresa valores enteros en pesos colombianos. La variación se calcula automáticamente.</p></div>
+              <div className="manual-balance-header-actions">
+                <span className={`saved-badge ${syncStatus === 'error' ? 'saved-badge-error' : ''}`}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={12} />{syncStatus === 'saving' ? 'Guardando...' : syncStatus === 'error' ? 'Error al guardar' : 'Guardado en servidor'}</span>
+                <button className="button button-outline button-small" onClick={addManualBalanceRow} disabled={manualBalances.length >= 500}><Icon name="plus" size={14} /> Agregar rubro</button>
+              </div>
+            </div>
+            <div className="table-scroll">
+              <table className="data-table balance-table manual-balance-table">
+                <thead><tr><th>CÓDIGO PUC</th><th>NOMBRE DE LA CUENTA</th><th className="num-cell">SALDO {Number(period) - 1} · COP</th><th className="num-cell">SALDO {period} · COP</th><th className="num-cell">VARIACIÓN · COP</th><th>ACCIÓN</th></tr></thead>
+                <tbody>{manualBalances.map((row, index) => {
+                  const variation = row.previous === null || row.current === null ? null : row.current - row.previous
+                  const rowLabel = row.name.trim() || `rubro ${index + 1}`
+                  return <tr key={row.id}>
+                    <td><input className="manual-balance-input manual-balance-code" aria-label={`Código PUC de ${rowLabel}`} maxLength={30} value={row.code} onChange={(event) => updateManualBalanceRow(row.id, { code: event.target.value })} placeholder="Ej. 1105" /></td>
+                    <td><input className="manual-balance-input manual-balance-name" aria-label={`Nombre de ${rowLabel}`} maxLength={160} value={row.name} onChange={(event) => updateManualBalanceRow(row.id, { name: event.target.value })} placeholder="Nombre de la cuenta" /></td>
+                    <td><input className="manual-balance-input manual-balance-amount" aria-label={`Saldo ${Number(period) - 1} de ${rowLabel}`} type="number" step="1" min={Number.MIN_SAFE_INTEGER} max={Number.MAX_SAFE_INTEGER} inputMode="numeric" value={row.previous ?? ''} onChange={(event) => updateManualBalanceAmount(row.id, 'previous', event)} placeholder="0" /></td>
+                    <td><input className="manual-balance-input manual-balance-amount" aria-label={`Saldo ${period} de ${rowLabel}`} type="number" step="1" min={Number.MIN_SAFE_INTEGER} max={Number.MAX_SAFE_INTEGER} inputMode="numeric" value={row.current ?? ''} onChange={(event) => updateManualBalanceAmount(row.id, 'current', event)} placeholder="0" /></td>
+                    <td className="num-cell manual-balance-variation">{variation === null ? '—' : formatMoney(variation)}</td>
+                    <td><button className="icon-button manual-balance-remove" aria-label={`Eliminar ${rowLabel}`} onClick={() => removeManualBalanceRow(row.id)}><Icon name="close" size={15} /></button></td>
+                  </tr>
+                })}</tbody>
+              </table>
+              {manualBalances.length === 0 && <div className="empty-state"><strong>No hay rubros en la tabla.</strong><span>Usa “Agregar rubro” para ingresar una cuenta.</span></div>}
+            </div>
+            <div className="documents-footer manual-balance-footer"><span>{manualBalances.filter((row) => row.code.trim() || row.name.trim() || row.previous !== null || row.current !== null).length} rubros con información</span><span>Los cambios se guardan automáticamente en PostgreSQL.</span></div>
+          </section>
+          <section className="panel workpaper-panel"><div className="panel-header"><div><h2>Notas del papel de trabajo</h2><p>Documenta los procedimientos y conclusiones del balance ingresado.</p></div><span className={`saved-badge ${syncStatus === 'error' ? 'saved-badge-error' : ''}`}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={12} />{syncStatus === 'saving' ? 'Guardando...' : syncStatus === 'error' ? 'Error al guardar' : 'Guardado en servidor'}</span></div><textarea className="workpaper-textarea" value={notes} onChange={(event) => updateWorkspace({ notes: event.target.value })} placeholder="Registra aquí tus observaciones y conclusiones..." /><div className="workpaper-footer"><span>WP-01 · Balance de prueba · Periodo {period}</span><span>{notes.length} caracteres</span></div></section>
+        </>
+      )
+    }
+
+    return (
     <>
       <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> AUDITORÍA <span className="eyebrow-separator">/</span> PAPELES DE TRABAJO</div><h1>Balances y cédulas sumarias</h1><p>Comparativo de saldos, variaciones automáticas y marcas de auditoría.</p></div><button className="button button-primary" onClick={() => setBalanceImported(true)}><Icon name="upload" size={15} /> {balanceImported ? 'Balance actualizado' : 'Importar balance de prueba'}</button></div>
       {balanceImported && <div className="inline-success"><Icon name="check" size={16} /> Balance de prueba importado correctamente. Se actualizaron los saldos de {company.name}.</div>}
@@ -800,7 +1030,8 @@ function WorkspaceDashboard({ user, onLogout }) {
       </section>
       <section className="panel workpaper-panel"><div className="panel-header"><div><h2>Notas del papel de trabajo</h2><p>Documenta los procedimientos y conclusiones de auditoría.</p></div><span className={`saved-badge ${syncStatus === 'error' ? 'saved-badge-error' : ''}`}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={12} />{syncStatus === 'saving' ? 'Guardando...' : syncStatus === 'error' ? 'Error al guardar' : 'Guardado en servidor'}</span></div><textarea className="workpaper-textarea" value={notes} onChange={(event) => updateWorkspace({ notes: event.target.value })} placeholder="Registra aquí tus observaciones, procedimientos realizados y conclusiones sobre las variaciones del periodo..." /><div className="workpaper-footer"><span>WP-01 · Balance de prueba · Periodo {period}</span><span>{notes.length} caracteres</span></div></section>
     </>
-  )
+    )
+  }
 
   const renderFindings = () => (
     <>
@@ -817,36 +1048,77 @@ function WorkspaceDashboard({ user, onLogout }) {
     </>
   )
 
-  const renderDictamen = () => (
+  const renderDictamen = () => {
+    if (!isDemoCompany) {
+      return (
+        <section className="panel manual-data-state">
+          <span className="empty-icon"><Icon name="file" size={22} /></span>
+          <h1>Dictamen pendiente de revisión</h1>
+          <p>Esta vista es una plantilla de demostración y no debe emitirse para una empresa real. Completa la auditoría y valida los documentos y cifras antes de preparar un dictamen.</p>
+        </section>
+      )
+    }
+
+    return (
     <>
       <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> ENTREGABLES <span className="eyebrow-separator">/</span> NIA 700 · NIA 705</div><h1>Generador de dictámenes</h1><p>Prepara una vista previa de la opinión del revisor fiscal para el periodo seleccionado.</p></div><button className="button button-primary" onClick={() => setGenerated(true)}><Icon name="spark" size={15} /> Generar dictamen</button></div>
       <section className="opinion-banner"><span className="opinion-banner-icon"><Icon name="file" size={21} /></span><span><strong>Opinión del revisor fiscal</strong><small>Vista previa basada en la información del expediente de auditoría.</small></span><span className="nia-badge">NIA 700</span></section>
       {generated && <div className="inline-success"><Icon name="check" size={16} /> Dictamen generado para {company.name}. Ya puedes imprimir o guardar como PDF.</div>}
       <div className="report-layout"><article className="report-paper"><div className="report-brand"><span className="brand-symbol report-brand-symbol">a</span><span><strong>AuditPro RF</strong><small>REVISORÍA FISCAL</small></span><span className="report-label">DICTAMEN · {period}</span></div><div className="report-rule" /><div className="report-content"><p className="report-date">Bogotá D. C., 31 de marzo de 2026</p><p>Señores<br /><strong>Accionistas de {company.name}</strong><br />Ciudad</p><h2>Informe del revisor fiscal sobre los estados financieros</h2><p className="report-section-title">Opinión</p><p>He auditado los estados financieros adjuntos de <strong>{company.name}</strong>, identificada con NIT <strong>{company.nit}</strong>, que comprenden el estado de situación financiera al 31 de diciembre de {Number(period) - 1}, el estado de resultados integral, el estado de cambios en el patrimonio y el estado de flujos de efectivo correspondientes al ejercicio terminado en esa fecha, así como las notas a los estados financieros.</p><p>En mi opinión, los estados financieros adjuntos, tomados de los libros de contabilidad, presentan razonablemente, en todos sus aspectos materiales, la situación financiera de <strong>{company.name}</strong> al 31 de diciembre de {Number(period) - 1}, de conformidad con el marco de información financiera aplicable en Colombia.</p><p className="report-section-title">Fundamento de la opinión</p><p>He llevado a cabo mi auditoría de conformidad con las Normas Internacionales de Auditoría (NIA) aceptadas en Colombia. Mi responsabilidad conforme a dichas normas se describe en la sección «Responsabilidades del revisor fiscal en relación con la auditoría de los estados financieros» de este informe.</p><p className="report-section-title">Responsabilidad de la administración</p><p>La administración es responsable de la preparación y presentación fiel de los estados financieros adjuntos de conformidad con el marco de información financiera aceptable en Colombia.</p><div className="signature-block"><span className="signature-line" /><strong>Revisor(a) fiscal</strong><span>Tarjeta profesional No. __________</span><span>AuditPro RF · Firma de auditoría</span></div></div><div className="report-footer"><span>{company.name} · NIT {company.nit}</span><span>Documento de demostración · AuditPro RF</span></div></article><aside className="report-sidebar"><section className="panel report-detail-panel"><h3>Datos del dictamen</h3><div className="report-detail-row"><span>Entidad</span><strong>{company.name}</strong></div><div className="report-detail-row"><span>NIT</span><strong>{company.nit}</strong></div><div className="report-detail-row"><span>Periodo auditado</span><strong>{Number(period) - 1}</strong></div><div className="report-detail-row"><span>Tipo de opinión</span><strong><span className="status-pill status-ready"><span /> Sin salvedades</span></strong></div></section><section className="panel report-disclaimer"><Icon name="lock" size={16} /><span><strong>Documento de demostración</strong><small>Completa la revisión profesional y los datos de identificación antes de emitir un dictamen oficial.</small></span></section><button className="button button-outline report-print" onClick={() => window.print()}><Icon name="download" size={15} /> Imprimir / Guardar PDF</button></aside></div>
     </>
-  )
+    )
+  }
 
   const renderPortal = () => {
-    const documents = [
-      { name: 'Balance de prueba consolidado.xlsx', category: 'Contabilidad', updated: 'Hoy, 9:24 a. m.', size: '248 KB', format: 'XLSX', color: 'green' },
-      { name: 'Estados financieros 2025.pdf', category: 'Estados financieros', updated: 'Ayer, 3:12 p. m.', size: '1.8 MB', format: 'PDF', color: 'red' },
-      { name: 'Declaración de renta AG 2025.pdf', category: 'Tributario', updated: '26 may, 2026', size: '824 KB', format: 'PDF', color: 'red' },
-      { name: 'Extractos bancarios · mayo.zip', category: 'Soportes', updated: '25 may, 2026', size: '3.2 MB', format: 'ZIP', color: 'blue' },
-      { name: 'Acta de asamblea ordinaria.pdf', category: 'Societario', updated: '21 may, 2026', size: '612 KB', format: 'PDF', color: 'red' },
-    ]
-    const visibleDocuments = documents.filter((document) =>
+    const visibleDocuments = documentItems.filter((document) =>
       (portalFilter === 'Todos' || document.category === portalFilter)
       && document.name.toLowerCase().includes(documentSearch.toLowerCase()),
     )
-    const visibleUploads = uploadedFiles.filter((file) =>
-      (portalFilter === 'Todos' || portalFilter === 'Subido por el equipo')
-      && file.toLowerCase().includes(documentSearch.toLowerCase()),
-    )
     return <>
-      <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> ENTREGABLES <span className="eyebrow-separator">/</span> ESPACIO DE TRABAJO</div><h1>Portal documental cliente</h1><p>Documentación compartida de forma segura para {company.name}.</p></div><label className="button button-primary upload-label"><Icon name="upload" size={15} /> Subir documento<input type="file" multiple onChange={(event) => updateWorkspace({ uploadedFiles: [...uploadedFiles, ...Array.from(event.target.files || []).map((file) => file.name)] })} /></label></div>
-      <section className="portal-welcome"><div className="portal-welcome-icon"><Icon name="folder" size={22} /></div><div><strong>Espacio compartido de {company.name}</strong><span>Archivos protegidos y disponibles para el equipo auditor.</span></div><div className="portal-secure"><Icon name="lock" size={14} /> Cifrado y seguro</div></section>
-      <section className="panel documents-panel"><div className="panel-header documents-header"><div><h2>Documentos compartidos</h2><p>{documents.length + uploadedFiles.length} archivos en este expediente</p></div><div className="document-actions"><label className="search-field"><Icon name="search" size={16} /><input placeholder="Buscar documento..." aria-label="Buscar documento" value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} /></label><select className="select-control filter-select" value={portalFilter} onChange={(event) => setPortalFilter(event.target.value)}><option>Todos</option><option>Contabilidad</option><option>Estados financieros</option><option>Tributario</option><option>Soportes</option><option>Societario</option><option>Subido por el equipo</option></select></div></div><div className="table-scroll"><table className="data-table document-table"><thead><tr><th>NOMBRE DEL ARCHIVO</th><th>CATEGORÍA</th><th>ÚLTIMA ACTUALIZACIÓN</th><th>TAMAÑO</th><th>ACCIÓN</th></tr></thead><tbody>{visibleDocuments.map((document) => <tr key={document.name}><td><span className={`document-file-icon file-${document.color}`}>{document.format}</span><strong>{document.name}</strong></td><td><span className="document-category">{document.category}</span></td><td>{document.updated}</td><td className="muted-cell">{document.size}</td><td><button className="icon-button" aria-label={`Descargar ${document.name}`} onClick={() => window.alert(`Archivo de demostración: ${document.name}`)}><Icon name="download" size={16} /></button></td></tr>)}{visibleUploads.map((file, index) => <tr key={`${file}-${index}`}><td><span className="document-file-icon file-blue">FILE</span><strong>{file}</strong></td><td><span className="document-category">Subido por el equipo</span></td><td>Ahora</td><td className="muted-cell">—</td><td><button className="icon-button" aria-label="Opciones del documento"><Icon name="dots" size={16} /></button></td></tr>)}</tbody></table>{visibleDocuments.length + visibleUploads.length === 0 && <div className="empty-state"><strong>No hay documentos que coincidan con el filtro.</strong></div>}</div><div className="documents-footer"><span>Mostrando {visibleDocuments.length + visibleUploads.length} documentos</span><span><Icon name="lock" size={13} /> Acceso exclusivo al equipo asignado</span></div></section>
-      <section className="portal-bottom"><div><span className="portal-bottom-icon"><Icon name="calendar" size={18} /></span><span><strong>Solicitud de documentos</strong><small>Solicita al cliente los soportes que necesitas para continuar la auditoría.</small></span></div><button className="button button-outline" onClick={() => window.alert(`Solicitud enviada a ${company.name}.`)}><Icon name="plus" size={14} /> Solicitar documentos</button></section>
+      <div className="page-intro">
+        <div><div className="eyebrow"><span className="eyebrow-dot" /> EXPEDIENTE <span className="eyebrow-separator">/</span> SOPORTES</div><h1>Documentos del expediente</h1><p>Organiza los archivos que te entregue {company.name}; los clientes no tienen acceso al sistema.</p></div>
+        {canManageDocuments && <div className="document-upload-controls">
+          <label className="select-control document-category-select">Categoría
+            <select value={documentCategory} onChange={(event) => setDocumentCategory(event.target.value)}>
+              {documentCategories.map((category) => <option key={category}>{category}</option>)}
+            </select>
+          </label>
+          <label className={`button button-primary upload-label ${documentUploadStatus.startsWith('Subiendo') ? 'button-disabled' : ''}`}>
+            <Icon name="upload" size={15} /> Subir documentos
+            <input type="file" multiple accept={acceptedDocumentTypes} disabled={documentUploadStatus.startsWith('Subiendo')} onChange={handleDocumentUpload} />
+          </label>
+        </div>}
+      </div>
+      <section className="portal-welcome"><div className="portal-welcome-icon"><Icon name="folder" size={22} /></div><div><strong>{company.name}</strong><span>Los archivos se almacenan en PostgreSQL junto al expediente.</span></div><div className="portal-secure"><Icon name="lock" size={14} /> Solo auditor</div></section>
+      <div className="document-prototype-note" role="note">{canManageDocuments ? 'Prototipo local: máximo 25 MB por archivo. Se aceptan PDF, Excel, CSV, Word, TXT y fotos PNG/JPG. Los datos no se extraen automáticamente; revisa los documentos y registra tus conclusiones manualmente. No expongas esta app a Internet.' : 'La carga y consulta de documentos está disponible únicamente para el auditor asignado.'}</div>
+      {documentError && <div className="auth-error document-message" role="alert"><Icon name="shield" size={15} />{documentError}</div>}
+      {documentUploadStatus && <div className="inline-success document-message"><Icon name="check" size={15} />{documentUploadStatus}</div>}
+      <section className="panel documents-panel">
+        <div className="panel-header documents-header">
+          <div><h2>Archivos cargados</h2><p>{documentsLoading ? 'Cargando...' : `${documentItems.length} documentos en este expediente`}</p></div>
+          <div className="document-actions">
+            <label className="search-field"><Icon name="search" size={16} /><input placeholder="Buscar documento..." aria-label="Buscar documento" value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} /></label>
+            <select className="select-control filter-select" value={portalFilter} onChange={(event) => setPortalFilter(event.target.value)} aria-label="Filtrar por categoría"><option>Todos</option>{documentCategories.map((category) => <option key={category}>{category}</option>)}</select>
+          </div>
+        </div>
+        <div className="table-scroll">
+          <table className="data-table document-table"><thead><tr><th>NOMBRE DEL ARCHIVO</th><th>CATEGORÍA</th><th>FECHA DE CARGA</th><th>TAMAÑO</th><th>ACCIÓN</th></tr></thead>
+            <tbody>{visibleDocuments.map((document) => {
+              const format = document.name.split('.').pop().slice(0, 4).toUpperCase()
+              const downloadUrl = `/api/companies/${encodeURIComponent(company.id)}/documents/${encodeURIComponent(document.id)}/download`
+              return <tr key={document.id}>
+                <td><span className="document-file-icon file-blue">{format}</span><strong>{document.name}</strong></td>
+                <td><span className="document-category">{document.category}</span></td>
+                <td>{new Date(document.createdAt).toLocaleString('es-CO')}</td>
+                <td className="muted-cell">{formatFileSize(document.fileSize)}</td>
+                <td><a className="icon-button document-download" href={downloadUrl} download={document.name} aria-label={`Descargar ${document.name}`}><Icon name="download" size={16} /></a></td>
+              </tr>
+            })}</tbody>
+          </table>
+          {!documentsLoading && visibleDocuments.length === 0 && <div className="empty-state"><strong>{documentItems.length ? 'No hay documentos que coincidan con el filtro.' : 'Todavía no hay documentos en este expediente.'}</strong><span>Sube un balance, estados financieros o soportes para comenzar la revisión.</span></div>}
+        </div>
+        <div className="documents-footer"><span>Mostrando {visibleDocuments.length} de {documentItems.length} documentos</span><span>El contenido del archivo queda en la base de datos local.</span></div>
+      </section>
     </>
   }
 
@@ -884,7 +1156,7 @@ function WorkspaceDashboard({ user, onLogout }) {
     <div className="app-shell min-h-screen">
       <aside className="sidebar">
         <div className="brand"><span className="brand-symbol">a</span><span className="brand-copy"><strong>auditpro<span>rf</span></strong><small>FISCAL & AUDITORÍA</small></span></div>
-        <div className="company-select-wrap"><span className="nav-section-label company-label">EMPRESA ACTIVA</span><button className={`company-select ${companyMenu ? 'company-select-open' : ''}`} onClick={() => setCompanyMenu(!companyMenu)} aria-expanded={companyMenu}><span className={`company-avatar company-${company.color}`}>{company.initials}</span><span className="company-select-info"><strong>{company.name}</strong><small>NIT {company.nit}</small></span><Icon name="down" size={15} /></button>{companyMenu && <div className="company-menu">{companies.map((item) => <button className={`company-menu-item ${activeCompany === item.id ? 'company-menu-active' : ''}`} key={item.id} onClick={() => changeCompany(item.id)}><span className={`company-avatar company-${item.color}`}>{item.initials}</span><span><strong>{item.name}</strong><small>NIT {item.nit}</small></span>{activeCompany === item.id && <Icon name="check" size={15} />}</button>)}</div>}</div>
+        <div className="company-select-wrap"><span className="nav-section-label company-label">EMPRESA ACTIVA</span><button className={`company-select ${companyMenu ? 'company-select-open' : ''}`} onClick={() => setCompanyMenu(!companyMenu)} aria-expanded={companyMenu}><span className={`company-avatar company-${company.color}`}>{company.initials}</span><span className="company-select-info"><strong>{company.name}</strong><small>NIT {company.nit}</small></span><Icon name="down" size={15} /></button>{companyMenu && <div className="company-menu">{companies.map((item) => <button className={`company-menu-item ${activeCompany === item.id ? 'company-menu-active' : ''}`} key={item.id} onClick={() => changeCompany(item.id)}><span className={`company-avatar company-${item.color}`}>{item.initials}</span><span><strong>{item.name}</strong><small>NIT {item.nit}</small></span>{activeCompany === item.id && <Icon name="check" size={15} />}</button>)}</div>}{canCreateCompany && <button className="company-create-button" onClick={() => { setCompanyFormError(''); setCompanyModalOpen(true) }}><Icon name="plus" size={14} /> Crear empresa</button>}</div>
         <nav className="sidebar-nav" aria-label="Navegación principal">{['GENERAL', 'AUDITORÍA', 'ENTREGABLES'].map((group) => <div className="nav-group" key={group}><span className="nav-section-label">{group}</span>{navigation.filter((item) => item.group === group).map((item) => <button className={`nav-item ${activePage === item.id ? 'nav-item-active' : ''}`} key={item.id} onClick={() => setActivePage(item.id)}><Icon name={item.icon} size={17} /><span>{item.label}</span>{item.tag && <small>{item.tag}</small>}</button>)}</div>)}</nav>
         <div className="sidebar-bottom"><div className="help-card"><span className="help-icon"><Icon name="spark" size={16} /></span><strong>¿Necesitas ayuda?</strong><span>Estamos aquí para ti.</span><button onClick={() => window.alert('El equipo de soporte se pondrá en contacto contigo.')}>Contactar soporte <Icon name="chevron" size={13} /></button></div><button className="profile-button" onClick={handleLogout} title="Cerrar sesión"><span className="profile-avatar">{userInitials}</span><span><strong>{user.name}</strong><small>Cerrar sesión</small></span><Icon name="dots" size={16} /></button></div>
       </aside>
@@ -892,6 +1164,20 @@ function WorkspaceDashboard({ user, onLogout }) {
         <header className="topbar"><div className="breadcrumb"><span>Workspace</span><Icon name="chevron" size={14} /><strong>{pageTitle}</strong></div><div className="topbar-actions"><span className="secure-label"><Icon name="lock" size={13} /> Entorno seguro</span><span className={`save-indicator ${syncStatus === 'error' ? 'save-indicator-error' : ''}`} title={syncError || 'Los cambios se sincronizan con PostgreSQL.'}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={13} /> {persistenceLabel}</span><button className="icon-button notification-button" aria-label="Notificaciones" onClick={() => window.alert('No tienes notificaciones nuevas.')}><Icon name="bell" size={18} /><i /></button><span className="topbar-divider" /><span className="topbar-avatar">{userInitials}</span></div></header>
         <div className="content-area">{syncError && <div className="storage-error-banner" role="alert"><Icon name="shield" size={16} /><span>{syncError}</span><button className="button button-outline button-small" onClick={() => updateWorkspace({})}>Reintentar guardado</button></div>}{renderPage()}<footer className="app-footer"><span>© 2026 AuditPro RF · Revisoría fiscal con propósito</span><span>{syncStatus === 'error' ? 'Hay cambios pendientes de sincronización.' : 'Expediente sincronizado con PostgreSQL.'} <span className="footer-flag">●</span></span></footer></div>
       </main>
+      {companyModalOpen && <div className="login-modal-backdrop">
+        <section className="login-modal company-modal" role="dialog" aria-modal="true" aria-labelledby="create-company-title">
+          <button className="login-modal-close" type="button" aria-label="Cerrar" onClick={() => setCompanyModalOpen(false)}><Icon name="close" size={17} /></button>
+          <span className="auth-form-overline">GESTIÓN DEL EXPEDIENTE</span>
+          <h2 id="create-company-title">Crear empresa</h2>
+          <p className="auth-description">Registra la empresa y empieza a organizar los documentos que te entregue el cliente.</p>
+          <form className="auth-form" onSubmit={handleCreateCompany}>
+            <label>Razón social<input value={companyForm.name} onChange={(event) => setCompanyForm((current) => ({ ...current, name: event.target.value }))} autoComplete="organization" maxLength={150} required /></label>
+            <label>NIT<input value={companyForm.nit} onChange={(event) => setCompanyForm((current) => ({ ...current, nit: event.target.value }))} inputMode="numeric" maxLength={30} placeholder="900.123.456-7" required /></label>
+            {companyFormError && <div className="auth-error" role="alert"><Icon name="shield" size={15} />{companyFormError}</div>}
+            <button className="button button-primary auth-submit" type="submit" disabled={companySaving}>{companySaving ? 'Creando empresa...' : 'Crear empresa'}</button>
+          </form>
+        </section>
+      </div>}
     </div>
   )
 }

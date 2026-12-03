@@ -11,8 +11,10 @@ export const pool = new Pool({
 })
 
 export async function initializeDatabase(database = pool) {
-  const migration = await readFile(new URL('./migrations/001_initial.sql', import.meta.url), 'utf8')
-  await database.query(migration)
+  for (const migrationName of ['001_initial.sql', '002_company_documents.sql']) {
+    const migration = await readFile(new URL(`./migrations/${migrationName}`, import.meta.url), 'utf8')
+    await database.query(migration)
+  }
 
   for (const { id, name, nit, ...metadata } of demoCompanies) {
     await database.query(
