@@ -1,16 +1,42 @@
-# React + Vite
+# AuditPro RF
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Prototipo web de revisoría fiscal y auditoría multiempresa para Colombia.
 
-Currently, two official plugins are available:
+## Requisitos
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node.js 20.19+ o 22.12+
+- Docker Desktop para PostgreSQL local, o una instancia PostgreSQL compatible
 
-## React Compiler
+## Configuración local
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```powershell
+npm install
+Copy-Item .env.example .env
+docker compose up -d
+```
 
-## Expanding the Oxlint configuration
+Antes de iniciar la app, cambia `JWT_SECRET` en `.env` por una clave aleatoria de al menos 32 caracteres. La API crea el esquema e inicializa las empresas de demostración al arrancar.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```powershell
+npm run dev
+```
+
+La aplicación web estará en `http://localhost:5173`; Express escucha en `http://localhost:3001`. Vite reenvía las peticiones `/api` al backend.
+
+## Cuenta y datos
+
+Regístrate desde la pantalla de acceso con una contraseña de mínimo 12 caracteres. Cada cuenta recibe espacios de trabajo independientes para las tres empresas ficticias de demostración. La sesión usa una cookie HttpOnly y SameSite Strict.
+
+Los expedientes (hallazgos, riesgos, materialidad, notas, marcas y nombres de documentos) se guardan en PostgreSQL. La carga de archivos es solo una demostración: se persisten los nombres, no el contenido binario. El balance de prueba y los documentos del portal también son datos de demostración.
+
+## Migraciones y comandos
+
+```powershell
+npm run db:migrate
+npm run start:api
+npm run lint
+npm run build
+npm test
+```
+
+`npm run db:migrate` y `npm run start:api` requieren que PostgreSQL esté disponible y que `.env` tenga `DATABASE_URL` y `JWT_SECRET`.

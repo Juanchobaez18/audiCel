@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { DataType, newDb } from 'pg-mem'
+import request from 'supertest'
+import { createApp } from './app.js'
+import { initializeDatabase } from './db.js'
+import { createDemoWorkspace } from './demoData.js'
+
+const database = newDb()
+database.public.registerFunction({
+  name: 'char_length',
+  args: [DataType.text],
+  returns: DataType.integer,
+  implementation: (value) => value.length,
+})
+database.public.registerFunction({
+  name: 'jsonb_typeof',
+  args: [DataType.jsonb],
+  returns: DataType.text,
+  implementation: (value) => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value),
+})
+const { Pool } = database.adapters.createPg()
+const pool = new Pool()
+const app = createApp({
+  pool,
+  jwtSecret: 'test-secret-with-more-than-thirty-two-characters',
+})
+const firstAccount = request.agent(app)
+const secondAccount = request.agent(app)
+
+before(async () => {
+  await initializeDatabase(pool)
+})
+
+after(async () => {
+  await pool.end()
+})
+
+test('autentica cuentas y mantiene sus espacios de trabajo aislados', async (t) => {
+  await t.test('requiere sesión y valida el registro', async () => {
+    const unauthenticated = await request(app).get('/api/companies')
+    assert.equal(unauthenticated.status, 401)
+
+    const invalidRegistration = await firstAccount.post('/api/auth/register').send({
+      name: 'Ana',
+      email: 'ana@example.com',
+      password: 'corta',
+    })
+    assert.equal(invalidRegistration.status, 400)
+  })
+
+  await t.test('registra una cuenta y asigna empresas de demostración', async () => {
+    const registration = await firstAccount.post('/api/auth/register').send({
+      name: 'Ana Auditora',
+      email: 'ana@example.com',
+      password: 'una-clave-segura-123',
+    })
+    assert.equal(registration.status, 201)
+    assert.equal(registration.body.user.email, 'ana@example.com')
+
+    const companies = await firstAccount.get('/api/companies')
+    assert.equal(companies.status, 200)
+    assert.equal(companies.body.companies.length, 3)
+  })
+
+  await t.test('guarda expedientes y rechaza el acceso a empresas no asignadas', async () => {
+    const companyId = 'inversiones-andinas'
+    const workspace = { ...createDemoWorkspace(companyId), notes: 'Conciliación revisada.' }
+    const saved = await firstAccount
+      .put(`/api/companies/${companyId}/workspace`)
+      .send(workspace)
+    assert.equal(saved.status, 200)
+    assert.equal(saved.body.workspace.notes, workspace.notes)
+
+    const unknownCompany = await firstAccount
+      .put('/api/companies/no-autorizada/workspace')
+      .send(workspace)
+    assert.equal(unknownCompany.status, 404)
+
+    const loaded = await firstAccount.get('/api/workspaces')
+    assert.equal(loaded.body.workspaces[companyId].notes, workspace.notes)
+  })
+
+  await t.test('aísla los datos entre cuentas y permite iniciar/cerrar sesión', async () => {
+    const registration = await secondAccount.post('/api/auth/register').send({
+      name: 'Bruno Auditor',
+      email: 'bruno@example.com',
+      password: 'otra-clave-segura-456',
+    })
+    assert.equal(registration.status, 201)
+
+    const otherWorkspace = await secondAccount.get('/api/workspaces')
+    assert.equal(otherWorkspace.body.workspaces['inversiones-andinas'].notes, '')
+
+    const login = request.agent(app)
+    const loggedIn = await login.post('/api/auth/login').send({
+      email: 'ANA@example.com',
+      password: 'una-clave-segura-123',
+    })
+    assert.equal(loggedIn.status, 200)
+    assert.equal((await login.get('/api/auth/me')).body.user.email, 'ana@example.com')
+
+    assert.equal((await login.post('/api/auth/logout')).status, 204)
+    assert.equal((await login.get('/api/auth/me')).status, 401)
+  })
+})

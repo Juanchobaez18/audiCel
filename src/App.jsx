@@ -1,121 +1,700 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowUpRight,
+  Bell,
+  BookOpenText,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock3,
+  Download,
+  Ellipsis,
+  Eye,
+  FileText,
+  FolderClosed,
+  LayoutDashboard,
+  LockKeyhole,
+  Plus,
+  Search,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Target,
+  Upload,
+} from 'lucide-react'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+const RevenueChart = lazy(() => import('./RevenueChart.jsx'))
+
+const demoCompanies = [
+  {
+    id: 'inversiones-andinas',
+    name: 'Inversiones Andinas S.A.S.',
+    nit: '900.452.118-3',
+    initials: 'IA',
+    color: 'blue',
+    progress: 72,
+    reconciliation: 'Pendiente',
+    revenue: 4280,
+    expenses: 3160,
+    assets: 8650000000,
+    income: 12800000000,
+    equity: 4920000000,
+    balances: [1840000000, 2130000000, 1280000000, 942000000, 4280000000],
+  },
+  {
+    id: 'transportes-boyaca',
+    name: 'Transportes Boyacá Ltda.',
+    nit: '891.800.412-1',
+    initials: 'TB',
+    color: 'green',
+    progress: 54,
+    reconciliation: 'En revisión',
+    revenue: 3620,
+    expenses: 2940,
+    assets: 6420000000,
+    income: 9750000000,
+    equity: 3160000000,
+    balances: [962000000, 1480000000, 830000000, 1070000000, 3620000000],
+  },
+  {
+    id: 'clinica-del-valle',
+    name: 'Clínica del Valle S.A.',
+    nit: '800.123.987-5',
+    initials: 'CV',
+    color: 'violet',
+    progress: 89,
+    reconciliation: 'Conciliado',
+    revenue: 5180,
+    expenses: 4010,
+    assets: 11900000000,
+    income: 16300000000,
+    equity: 6340000000,
+    balances: [2310000000, 2940000000, 1820000000, 1310000000, 5180000000],
+  },
+]
+
+const navigation = [
+  { id: 'dashboard', label: 'Dashboard general', icon: 'grid', group: 'GENERAL' },
+  { id: 'planeacion', label: 'Planeación y materialidad', icon: 'target', tag: 'NIA', group: 'AUDITORÍA' },
+  { id: 'balances', label: 'Balances y cédulas sumarias', icon: 'ledger', group: 'AUDITORÍA' },
+  { id: 'hallazgos', label: 'Hallazgos y control interno', icon: 'shield', group: 'AUDITORÍA' },
+  { id: 'dictamen', label: 'Generador de dictámenes', icon: 'file', tag: 'NIA 700', group: 'ENTREGABLES' },
+  { id: 'portal', label: 'Portal documental cliente', icon: 'folder', group: 'ENTREGABLES' },
+]
+
+const baseRisks = [
+  { cycle: 'Efectivo y equivalentes', account: '11 · Disponible', risk: 'Alto', impact: 'Riesgo de fraude', status: 'En evaluación' },
+  { cycle: 'Cartera y deudores', account: '13 · Deudores', risk: 'Medio', impact: 'Deterioro de cartera', status: 'En evaluación' },
+  { cycle: 'Inventarios', account: '14 · Inventarios', risk: 'Medio', impact: 'Sobrevaloración', status: 'En evaluación' },
+  { cycle: 'Nómina y beneficios', account: '25 · Obligaciones laborales', risk: 'Bajo', impact: 'Cálculo de provisiones', status: 'En evaluación' },
+  { cycle: 'Impuestos', account: '24 · Impuestos por pagar', risk: 'Alto', impact: 'Cumplimiento fiscal', status: 'En evaluación' },
+]
+
+const demoFindings = {
+  'inversiones-andinas': [
+    { title: 'Conciliaciones bancarias pendientes', account: 'Efectivo y equivalentes', risk: 'Alto', recommendation: 'Realizar conciliaciones mensuales y documentar su revisión.' },
+    { title: 'Diferencias en anticipos a proveedores', account: 'Deudores', risk: 'Medio', recommendation: 'Depurar saldos antiguos y solicitar confirmación a terceros.' },
+    { title: 'Soportes de gastos incompletos', account: 'Gastos operacionales', risk: 'Bajo', recommendation: 'Fortalecer el archivo de soportes antes de cada cierre.' },
+  ],
+  'transportes-boyaca': [
+    { title: 'Soportes de gastos incompletos', account: 'Gastos operacionales', risk: 'Bajo', recommendation: 'Fortalecer el archivo de soportes antes de cada cierre.' },
+    { title: 'Diferencias en anticipos de viaje', account: 'Deudores', risk: 'Alto', recommendation: 'Conciliar anticipos pendientes y actualizar los soportes del personal.' },
+  ],
+  'clinica-del-valle': [
+    { title: 'Validación de provisiones laborales', account: 'Obligaciones laborales', risk: 'Medio', recommendation: 'Documentar el recálculo de provisiones al cierre del periodo.' },
+  ],
+}
+const defaultFindingForm = {
+  title: '',
+  account: 'Efectivo y equivalentes',
+  risk: 'Medio',
+  recommendation: '',
+}
+const defaultWorkspace = {
+  version: 1,
+  period: '2026',
+  materialityBase: 'assets',
+  materialityRate: 1,
+  riskStatuses: {},
+  marks: {},
+  notes: '',
+  findings: [],
+  findingForm: defaultFindingForm,
+  uploadedFiles: [],
+}
+const createDemoWorkspace = (companyId) => ({
+  ...defaultWorkspace,
+  findings: demoFindings[companyId] || [],
+})
+
+const accounts = [
+  { code: '11', name: 'Efectivo y equivalentes' },
+  { code: '13', name: 'Deudores comerciales' },
+  { code: '14', name: 'Inventarios' },
+  { code: '22', name: 'Proveedores nacionales' },
+  { code: '41', name: 'Ingresos operacionales' },
+]
+
+const formatMoney = (value) =>
+  new Intl.NumberFormat('es-CO', {
+    style: 'currency',
+    currency: 'COP',
+    maximumFractionDigits: 0,
+  }).format(value)
+
+const icons = {
+  grid: LayoutDashboard,
+  target: Target,
+  ledger: BookOpenText,
+  shield: ShieldCheck,
+  file: FileText,
+  folder: FolderClosed,
+  chevron: ChevronRight,
+  down: ChevronDown,
+  bell: Bell,
+  search: Search,
+  calendar: CalendarDays,
+  arrow: ArrowUpRight,
+  clock: Clock3,
+  check: Check,
+  plus: Plus,
+  download: Download,
+  upload: Upload,
+  dots: Ellipsis,
+  spark: Sparkles,
+  eye: Eye,
+  filter: SlidersHorizontal,
+  lock: LockKeyhole,
+}
+
+function Icon({ name, size = 18, strokeWidth = 1.8 }) {
+  const IconComponent = icons[name] || FileText
+  return <IconComponent aria-hidden="true" size={size} strokeWidth={strokeWidth} />
+}
+
+async function requestApi(path, options = {}) {
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    ...options,
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
+    },
+  })
+  const payload = response.status === 204 ? null : await response.json()
+  if (!response.ok) {
+    throw new Error(payload?.error || 'No se pudo completar la solicitud.')
+  }
+  return payload
+}
+
+function AuthScreen({ onAuthenticated }) {
+  const [mode, setMode] = useState('login')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const isRegistration = mode === 'register'
+      const session = await requestApi(isRegistration ? '/api/auth/register' : '/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(isRegistration ? { name, email, password } : { email, password }),
+      })
+      onAuthenticated(session.user)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   return (
+    <main className="auth-screen">
+      <section className="auth-showcase">
+        <div className="brand auth-brand"><span className="brand-symbol">a</span><span className="brand-copy"><strong>auditpro<span>rf</span></strong><small>FISCAL & AUDITORÍA</small></span></div>
+        <div className="auth-showcase-content">
+          <span className="auth-eyebrow"><i /> PLATAFORMA DE AUDITORÍA EN LA NUBE</span>
+          <h1>Tu auditoría,<br />con <span>claridad.</span></h1>
+          <p>Un espacio seguro para planear, ejecutar y documentar la revisoría fiscal de todas tus empresas.</p>
+          <div className="auth-feature"><Icon name="shield" size={16} /><span>Acceso protegido y datos aislados por empresa</span></div>
+          <div className="auth-feature"><Icon name="check" size={16} /><span>Tu información sincronizada con PostgreSQL</span></div>
+        </div>
+        <span className="auth-showcase-footer">AUDITPRO RF · REVISORÍA FISCAL PARA COLOMBIA</span>
+      </section>
+      <section className="auth-form-side">
+        <div className="auth-form-wrap">
+          <span className="auth-form-overline">{mode === 'login' ? 'BIENVENIDO DE NUEVO' : 'COMIENZA TU ESPACIO DE TRABAJO'}</span>
+          <h2>{mode === 'login' ? 'Inicia sesión' : 'Crea tu cuenta'}</h2>
+          <p className="auth-description">{mode === 'login' ? 'Ingresa tus credenciales para acceder a AuditPro RF.' : 'Regístrate para acceder a tus espacios de auditoría privados.'}</p>
+          <form className="auth-form" onSubmit={handleSubmit}>
+            {mode === 'register' && <label htmlFor="auth-name">Nombre completo<input id="auth-name" autoComplete="name" minLength={2} maxLength={80} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Ej. Andrés Martínez" /></label>}
+            <label htmlFor="auth-email">Correo electrónico<input id="auth-email" type="email" autoComplete="email" maxLength={254} required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nombre@empresa.com" /></label>
+            <label htmlFor="auth-password">Contraseña<input id="auth-password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 12 : 1} maxLength={128} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder={mode === 'register' ? 'Mínimo 12 caracteres' : 'Ingresa tu contraseña'} /></label>
+            {error && <div className="auth-error" role="alert"><Icon name="shield" size={15} />{error}</div>}
+            <button type="submit" className="button button-primary auth-submit" disabled={loading}>{loading ? 'Conectando...' : mode === 'login' ? 'Iniciar sesión' : 'Crear cuenta'} <Icon name="chevron" size={15} /></button>
+          </form>
+          <div className="auth-switch">{mode === 'login' ? '¿Aún no tienes una cuenta?' : '¿Ya tienes una cuenta?'} <button onClick={() => { setError(''); setMode(mode === 'login' ? 'register' : 'login') }}>{mode === 'login' ? 'Crear cuenta' : 'Iniciar sesión'}</button></div>
+          <div className="auth-data-note"><Icon name="lock" size={14} /><span>Las empresas y los datos de auditoría están aislados por cuenta. Esta instancia usa empresas ficticias para demostración.</span></div>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function App() {
+  const [sessionUser, setSessionUser] = useState(null)
+  const [sessionLoading, setSessionLoading] = useState(true)
+  const [sessionError, setSessionError] = useState('')
+  const [sessionRetry, setSessionRetry] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/auth/me', { credentials: 'same-origin' })
+      .then(async (response) => {
+        if (response.status === 401) return null
+        const payload = await response.json()
+        if (!response.ok) throw new Error(payload.error || 'No se pudo validar la sesión.')
+        return payload.user
+      })
+      .then((user) => {
+        if (!active) return
+        setSessionUser(user)
+        setSessionError('')
+      })
+      .catch((error) => {
+        if (active) setSessionError(error.message || 'No se pudo conectar con el backend.')
+      })
+      .finally(() => {
+        if (active) setSessionLoading(false)
+      })
+    return () => { active = false }
+  }, [sessionRetry])
+
+  if (sessionLoading) {
+    return <main className="auth-loading"><span className="brand-symbol">a</span><strong>Conectando con AuditPro RF...</strong></main>
+  }
+
+  if (sessionError) {
+    return <main className="auth-loading"><span className="auth-error" role="alert">{sessionError}</span><button className="button button-primary" onClick={() => { setSessionLoading(true); setSessionRetry((value) => value + 1) }}>Reintentar conexión</button></main>
+  }
+
+  if (!sessionUser) {
+    return <AuthScreen onAuthenticated={setSessionUser} />
+  }
+
+  const logout = async () => {
+    await requestApi('/api/auth/logout', { method: 'POST' })
+    setSessionUser(null)
+  }
+
+  return <WorkspaceDashboard key={sessionUser.id} user={sessionUser} onLogout={logout} />
+}
+
+function WorkspaceDashboard({ user, onLogout }) {
+  const [companies, setCompanies] = useState(demoCompanies)
+  const [workspaces, setWorkspaces] = useState(() => Object.fromEntries(demoCompanies.map((company) => [company.id, createDemoWorkspace(company.id)])))
+  const [activeCompany, setActiveCompany] = useState(demoCompanies[0].id)
+  const [workspaceLoading, setWorkspaceLoading] = useState(true)
+  const [workspaceError, setWorkspaceError] = useState('')
+  const [workspaceRetry, setWorkspaceRetry] = useState(0)
+  const [syncError, setSyncError] = useState('')
+  const [syncStatus, setSyncStatus] = useState('saved')
+  const saveTimers = useRef(new Map())
+  const pendingSaves = useRef(new Map())
+  const saveChains = useRef(new Map())
+  const saveRevisions = useRef(new Map())
+  const [activePage, setActivePage] = useState('dashboard')
+  const [companyMenu, setCompanyMenu] = useState(false)
+  const [balanceImported, setBalanceImported] = useState(false)
+  const [generated, setGenerated] = useState(false)
+  const [portalFilter, setPortalFilter] = useState('Todos')
+  const [documentSearch, setDocumentSearch] = useState('')
+
+  useEffect(() => {
+    let active = true
+    const timers = saveTimers.current
+    Promise.all([requestApi('/api/companies'), requestApi('/api/workspaces')])
+      .then(([companyResponse, workspaceResponse]) => {
+        if (!active) return
+        const nextCompanies = companyResponse.companies
+        setCompanies(nextCompanies)
+        setWorkspaces(workspaceResponse.workspaces)
+        setActiveCompany(nextCompanies[0]?.id || '')
+        setWorkspaceError('')
+      })
+      .catch((error) => {
+        if (active) setWorkspaceError(error.message || 'No se pudieron cargar las empresas.')
+      })
+      .finally(() => {
+        if (active) setWorkspaceLoading(false)
+      })
+    return () => {
+      active = false
+      for (const timer of timers.values()) clearTimeout(timer)
+    }
+  }, [user.id, workspaceRetry])
+
+  const persistWorkspace = (companyId, data, revision) => {
+    const previousSave = saveChains.current.get(companyId) || Promise.resolve(true)
+    const save = previousSave.catch(() => false).then(async () => {
+      try {
+        await requestApi(`/api/companies/${encodeURIComponent(companyId)}/workspace`, {
+          method: 'PUT',
+          body: JSON.stringify(data),
+        })
+        if (saveRevisions.current.get(companyId) === revision) {
+          setSyncStatus('saved')
+          setSyncError('')
+        }
+        return true
+      } catch (error) {
+        if (saveRevisions.current.get(companyId) === revision) {
+          setSyncStatus('error')
+          setSyncError(error.message)
+        }
+        return false
+      }
+    })
+    saveChains.current.set(companyId, save)
+    return save
+  }
+
+  const queueWorkspaceSave = (companyId, data) => {
+    const revision = (saveRevisions.current.get(companyId) || 0) + 1
+    saveRevisions.current.set(companyId, revision)
+    pendingSaves.current.set(companyId, { data, revision })
+    setSyncStatus('saving')
+    setSyncError('')
+    const existingTimer = saveTimers.current.get(companyId)
+    if (existingTimer) clearTimeout(existingTimer)
+    const timer = setTimeout(() => {
+      saveTimers.current.delete(companyId)
+      const pending = pendingSaves.current.get(companyId)
+      pendingSaves.current.delete(companyId)
+      if (pending) persistWorkspace(companyId, pending.data, pending.revision)
+    }, 350)
+    saveTimers.current.set(companyId, timer)
+  }
+
+  const flushPendingSaves = async () => {
+    for (const [companyId, pending] of pendingSaves.current) {
+      const timer = saveTimers.current.get(companyId)
+      if (timer) clearTimeout(timer)
+      saveTimers.current.delete(companyId)
+      pendingSaves.current.delete(companyId)
+      persistWorkspace(companyId, pending.data, pending.revision)
+    }
+    const results = await Promise.all([...saveChains.current.values()])
+    return results.every(Boolean)
+  }
+
+  const company = companies.find((item) => item.id === activeCompany) || companies[0] || demoCompanies[0]
+  const workspace = workspaces[company.id] || createDemoWorkspace(company.id)
+  const { period, materialityBase, materialityRate, riskStatuses, marks, notes, findings, findingForm, uploadedFiles } = workspace
+  const activeFindings = findings
+  const updateWorkspace = (updates) => {
+    const nextWorkspace = { ...workspace, ...updates }
+    setWorkspaces((current) => ({ ...current, [company.id]: nextWorkspace }))
+    queueWorkspaceSave(company.id, nextWorkspace)
+  }
+  const risks = baseRisks.map((risk, index) => ({
+    ...risk,
+    status: riskStatuses[index] ? 'Revisado' : 'En evaluación',
+  }))
+  const base = { assets: company.assets, income: company.income, equity: company.equity }[materialityBase]
+  const materiality = Math.round(base * (materialityRate / 100))
+  const dueDigit = Number(company.nit.split('-')[0].replace(/\D/g, '').slice(-1))
+  const nextDueDay = String([10, 11, 12, 13, 14, 15, 16, 17, 18, 19][dueDigit] || 18).padStart(2, '0')
+  const nextDueMonth = 'Jun'
+  const persistenceLabel = syncStatus === 'error'
+    ? 'Error al sincronizar'
+    : syncStatus === 'saving'
+      ? 'Guardando...'
+      : 'Sincronizado'
+
+  const balanceRows = useMemo(() => accounts.map((account, index) => {
+    const current = company.balances[index]
+    const previous = Math.round(current / [1.12, 0.94, 1.18, 0.89, 1.16][index])
+    return { ...account, previous, current, variation: current - previous, percent: ((current - previous) / previous) * 100 }
+  }), [company])
+  const revenueData = useMemo(() =>
+    ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun'].map((month, index) => ({
+      month,
+      ingresos: Math.round([0.69, 0.82, 0.74, 0.93, 1, 0.72][index] * company.revenue),
+      gastos: Math.round([0.62, 0.72, 0.67, 0.79, 0.86, 0.65][index] * company.expenses),
+    })),
+  [company])
+
+  const changeCompany = (companyId) => {
+    setActiveCompany(companyId)
+    setCompanyMenu(false)
+    setGenerated(false)
+    setBalanceImported(false)
+  }
+
+  const pageTitle = navigation.find((item) => item.id === activePage)?.label || 'Dashboard general'
+
+  const addFinding = (event) => {
+    event.preventDefault()
+    if (!findingForm.title.trim() || !findingForm.recommendation.trim()) return
+    updateWorkspace({
+      findings: [...findings, findingForm],
+      findingForm: defaultFindingForm,
+    })
+  }
+
+  const updateFindingForm = (updates) => {
+    const nextForm = { ...findingForm, ...updates }
+    updateWorkspace({ findingForm: nextForm })
+  }
+
+  const markRiskReviewed = (index) => {
+    const key = String(index)
+    updateWorkspace({ riskStatuses: { ...riskStatuses, [key]: !riskStatuses[key] } })
+  }
+
+  const renderDashboard = () => (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
+      <div className="welcome-row">
         <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
+          <div className="eyebrow"><span className="eyebrow-dot" /> INFORME DE AUDITORÍA <span className="eyebrow-separator">/</span> CORTE A {period === '2026' ? '31 MAY 2026' : '31 DIC 2025'}</div>
+          <h1>Buenos días, equipo <span className="wave">✳</span></h1>
+          <p className="welcome-subtitle">Este es el estado de auditoría de <strong>{company.name}</strong>.</p>
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+        <div className="welcome-actions">
+          <select className="select-control period-select" value={period} onChange={(event) => updateWorkspace({ period: event.target.value })} aria-label="Periodo del informe">
+            <option value="2026">Periodo 2026</option>
+            <option value="2025">Periodo 2025</option>
+          </select>
+          <button className="button button-outline" onClick={() => window.print()}><Icon name="download" size={15} /> Exportar informe</button>
+        </div>
+      </div>
+
+      <section className="kpi-grid" aria-label="Indicadores clave">
+        <article className="kpi-card">
+          <div className="kpi-heading"><span>Avance de auditoría</span><span className="kpi-icon kpi-blue"><Icon name="target" size={17} /></span></div>
+          <div className="kpi-value">{company.progress}<span className="kpi-unit">%</span></div>
+          <div className="progress-track"><span style={{ width: `${company.progress}%` }} /></div>
+          <div className="kpi-foot"><span>Plan de trabajo completado</span><span className="positive-text"><Icon name="arrow" size={12} /> 8%</span></div>
+        </article>
+        <article className="kpi-card">
+          <div className="kpi-heading"><span>Hallazgos críticos abiertos</span><span className="kpi-icon kpi-amber"><Icon name="shield" size={17} /></span></div>
+          <div className="kpi-value">{activeFindings.filter((finding) => finding.risk === 'Alto').length}<span className="kpi-unit"> abiertos</span></div>
+          <div className="kpi-foot kpi-foot-spaced"><span className="status-pill status-warning"><span /> Requieren atención</span><button className="text-button" onClick={() => setActivePage('hallazgos')}>Ver hallazgos <Icon name="chevron" size={13} /></button></div>
+        </article>
+        <article className="kpi-card">
+          <div className="kpi-heading"><span>Próximo vencimiento</span><span className="kpi-icon kpi-violet"><Icon name="calendar" size={17} /></span></div>
+          <div className="kpi-value kpi-date">{nextDueDay}<span className="date-month">{nextDueMonth}</span></div>
+          <div className="kpi-foot"><span>Retención en la fuente · DIAN</span><span className="due-timer"><Icon name="clock" size={12} /> En {Number(nextDueDay)} días</span></div>
+        </article>
+        <article className="kpi-card">
+          <div className="kpi-heading"><span>Conciliación contable / fiscal</span><span className="kpi-icon kpi-green"><Icon name="check" size={17} /></span></div>
+          <div className={`kpi-value kpi-state ${company.reconciliation === 'Conciliado' ? 'state-green' : 'state-amber'}`}><span className="state-dot" />{company.reconciliation}</div>
+          <div className="kpi-foot"><span>Última revisión · 28 may, 2026</span><button className="text-button" onClick={() => setActivePage('balances')}>Ver balance <Icon name="chevron" size={13} /></button></div>
+        </article>
       </section>
 
-      <div className="ticks"></div>
+      <section className="dashboard-grid">
+        <article className="panel chart-panel">
+          <div className="panel-header">
+            <div><h2>Ingresos vs. gastos</h2><p>Comparativo mensual · cifras en millones COP</p></div>
+            <button className="icon-button" aria-label="Más opciones del gráfico"><Icon name="dots" /></button>
+          </div>
+          <div className="chart-legend"><span><i className="legend-dot legend-income" /> Ingresos</span><span><i className="legend-dot legend-expenses" /> Gastos</span><span className="legend-unit">COP · millones</span></div>
+          <Suspense fallback={<div className="revenue-chart chart-placeholder" aria-label="Cargando gráfico" />}>
+            <RevenueChart data={revenueData} formatMoney={formatMoney} />
+          </Suspense>
+          <div className="chart-summary"><span><strong>{formatMoney(company.revenue * 1000000)}</strong> ingresos acumulados</span><span><strong>{formatMoney(company.expenses * 1000000)}</strong> gastos auditados</span></div>
+        </article>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+        <article className="panel calendar-panel">
+          <div className="panel-header">
+            <div><h2>Obligaciones próximas</h2><p>Calendario tributario y societario</p></div>
+            <button className="text-button" onClick={() => setActivePage('portal')}>Ver calendario <Icon name="chevron" size={13} /></button>
+          </div>
+          <div className="deadline-list">
+            {[
+              { type: 'Retefuente', detail: 'Formulario 350 · DIAN', date: `${nextDueDay} ${nextDueMonth.toUpperCase()}`, tone: 'amber', badge: `En ${Number(nextDueDay)} días` },
+              { type: 'IVA bimestral', detail: 'Formulario 300 · DIAN', date: '16 JUN', tone: 'blue', badge: 'En 18 días' },
+              { type: 'Información exógena', detail: 'Año gravable 2025', date: '24 JUN', tone: 'violet', badge: 'En 26 días' },
+              { type: 'Asamblea general', detail: 'Reunión ordinaria', date: '30 JUN', tone: 'green', badge: 'En 32 días' },
+            ].map((item) => <div className="deadline-row" key={item.type}>
+              <span className={`deadline-date tone-${item.tone}`}>{item.date}</span>
+              <span className="deadline-info"><strong>{item.type}</strong><small>{item.detail}</small></span>
+              <span className="deadline-badge">{item.badge}</span>
+            </div>)}
+          </div>
+          <div className="calendar-note"><span className="note-icon"><Icon name="spark" size={15} /></span><span>Fechas sujetas a calendario oficial DIAN y último dígito del NIT.</span></div>
+        </article>
       </section>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      <section className="panel overview-panel">
+        <div className="panel-header">
+          <div><h2>Actividad de auditoría</h2><p>Seguimiento reciente del equipo auditor</p></div>
+          <button className="button button-quiet" onClick={() => setActivePage('hallazgos')}>Ver actividad <Icon name="chevron" size={14} /></button>
+        </div>
+        <div className="activity-list">
+          <div className="activity-item"><span className="activity-avatar activity-avatar-blue">ML</span><span><strong>María López</strong> completó la revisión de <b>Propiedad, planta y equipo</b><small>Hoy, 10:42 a. m. · Área de auditoría financiera</small></span><span className="activity-check"><Icon name="check" size={14} /></span></div>
+          <div className="activity-item"><span className="activity-avatar activity-avatar-purple">CR</span><span><strong>Carlos Rojas</strong> registró un nuevo hallazgo en <b>Conciliaciones bancarias</b><small>Ayer, 4:18 p. m. · Control interno</small></span><span className="activity-review">Revisar</span></div>
+        </div>
+      </section>
     </>
+  )
+
+  const renderPlanning = () => (
+    <>
+      <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> AUDITORÍA <span className="eyebrow-separator">/</span> NIA 315 · NIA 320</div><h1>Planeación y materialidad</h1><p>Define la materialidad de auditoría y prioriza los riesgos por ciclo contable.</p></div><button className="button button-outline" onClick={() => window.print()}><Icon name="download" size={15} /> Exportar planeación</button></div>
+      <section className="planning-layout">
+        <article className="panel materiality-panel">
+          <div className="panel-header"><div><h2>Calculadora de materialidad</h2><p>Referencia para la planificación de auditoría</p></div><span className="nia-badge">NIA 320</span></div>
+          <div className="materiality-controls">
+            <label>Base de cálculo<select className="select-control" value={materialityBase} onChange={(event) => updateWorkspace({ materialityBase: event.target.value })}><option value="assets">Activos totales</option><option value="income">Ingresos brutos</option><option value="equity">Patrimonio</option></select></label>
+            <label>Porcentaje de referencia<select className="select-control" value={materialityRate} onChange={(event) => updateWorkspace({ materialityRate: Number(event.target.value) })}><option value={1}>1% · Activos / ingresos</option><option value={5}>5% · Patrimonio</option><option value={2}>2% · Base alternativa</option></select></label>
+          </div>
+          <div className="base-reference"><span>Base seleccionada</span><strong>{formatMoney(base)}</strong></div>
+          <div className="materiality-results">
+            <div className="materiality-result main-result"><span>Materialidad global</span><strong>{formatMoney(materiality)}</strong><small>Umbral para incorrecciones materiales</small></div>
+            <div className="materiality-result"><span>Materialidad de ejecución</span><strong>{formatMoney(Math.round(materiality * 0.75))}</strong><small>75% · NIA 320</small></div>
+            <div className="materiality-result"><span>Umbral de trivialidad</span><strong>{formatMoney(Math.round(materiality * 0.05))}</strong><small>5% · NIA 450</small></div>
+          </div>
+          <div className="info-note"><Icon name="spark" size={15} /><span>Cálculo orientativo. El auditor debe documentar su juicio profesional y las circunstancias de la entidad.</span></div>
+        </article>
+        <article className="panel risk-summary-panel">
+          <div className="panel-header"><div><h2>Perfil de riesgo</h2><p>Valoración inherente por ciclo</p></div><span className="risk-summary-total">{risks.filter((risk) => risk.risk === 'Alto').length} riesgos altos</span></div>
+          <div className="risk-bars">{risks.map((risk) => <div className="risk-bar-row" key={risk.cycle}><span>{risk.cycle.split(' y ')[0]}</span><div className="risk-mini-track"><i className={`risk-mini-fill risk-${risk.risk.toLowerCase()}`} style={{ width: risk.risk === 'Alto' ? '83%' : risk.risk === 'Medio' ? '55%' : '27%' }} /></div><span className={`risk-label risk-label-${risk.risk.toLowerCase()}`}>{risk.risk}</span></div>)}</div>
+        </article>
+      </section>
+      <section className="panel risk-matrix-panel">
+        <div className="panel-header"><div><h2>Matriz de evaluación de riesgos</h2><p>Evaluación por ciclo · NIA 315</p></div><button className="button button-outline button-small" onClick={() => updateWorkspace({ riskStatuses: {} })}><Icon name="filter" size={14} /> Restablecer matriz</button></div>
+        <div className="table-scroll"><table className="data-table"><thead><tr><th>CICLO / RUBRO</th><th>CUENTA PUC</th><th>NIVEL DE RIESGO</th><th>RIESGO IDENTIFICADO</th><th>ESTADO</th><th>ACCIÓN</th></tr></thead><tbody>{risks.map((risk, index) => <tr key={risk.cycle}><td><strong>{risk.cycle}</strong></td><td className="muted-cell">{risk.account}</td><td><span className={`risk-pill risk-pill-${risk.risk.toLowerCase()}`}><i />{risk.risk}</span></td><td>{risk.impact}</td><td><span className={`table-status ${risk.status === 'Revisado' ? 'table-status-done' : ''}`}><i />{risk.status}</span></td><td><button className="icon-button table-action" aria-label={`Cambiar estado de ${risk.cycle}`} onClick={() => markRiskReviewed(index)}><Icon name={risk.status === 'Revisado' ? 'check' : 'eye'} size={16} /></button></td></tr>)}</tbody></table></div>
+        <div className="table-footnote">La evaluación de riesgos debe actualizarse cuando se identifiquen cambios significativos en la entidad.</div>
+      </section>
+    </>
+  )
+
+  const renderBalances = () => (
+    <>
+      <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> AUDITORÍA <span className="eyebrow-separator">/</span> PAPELES DE TRABAJO</div><h1>Balances y cédulas sumarias</h1><p>Comparativo de saldos, variaciones automáticas y marcas de auditoría.</p></div><button className="button button-primary" onClick={() => setBalanceImported(true)}><Icon name="upload" size={15} /> {balanceImported ? 'Balance actualizado' : 'Importar balance de prueba'}</button></div>
+      {balanceImported && <div className="inline-success"><Icon name="check" size={16} /> Balance de prueba importado correctamente. Se actualizaron los saldos de {company.name}.</div>}
+      <section className="balance-stats">
+        <article className="panel balance-stat"><span className="stat-label">CUENTAS ANALIZADAS</span><strong>05 <small>rubros</small></strong><span>Plan Único de Cuentas · Colombia</span></article>
+        <article className="panel balance-stat"><span className="stat-label">VARIACIONES A REVISAR</span><strong className="state-amber">{balanceRows.filter((row) => Math.abs(row.percent) > 15).length} <small>superan 15%</small></strong><span>Variación relativa interanual</span></article>
+        <article className="panel balance-stat"><span className="stat-label">MARCAS DOCUMENTADAS</span><strong>{Object.values(marks).filter(Boolean).length} <small>de {balanceRows.length * 3}</small></strong><span>Verificado · Sumado · Circularizado</span></article>
+      </section>
+      <section className="panel balance-table-panel">
+        <div className="panel-header"><div><h2>Balance comparativo</h2><p>{company.name} <span className="dot-separator">·</span> Cifras expresadas en pesos colombianos</p></div><button className="button button-quiet" onClick={() => window.print()}><Icon name="download" size={14} /> Exportar cédula</button></div>
+        <div className="table-scroll"><table className="data-table balance-table"><thead><tr><th>CUENTA PUC</th><th className="num-cell">2025 · COP</th><th className="num-cell">2026 · COP</th><th className="num-cell">VARIACIÓN ABS.</th><th>VARIACIÓN REL.</th><th>MARCAS DE AUDITORÍA</th></tr></thead><tbody>{balanceRows.map((row) => {
+          const highVariation = Math.abs(row.percent) > 15
+          return <tr key={row.code}><td><span className="account-code">{row.code}</span><strong>{row.name}</strong></td><td className="num-cell">{formatMoney(row.previous)}</td><td className="num-cell">{formatMoney(row.current)}</td><td className={`num-cell ${highVariation ? 'variation-alert' : ''}`}>{row.variation < 0 ? '−' : '+'}{formatMoney(Math.abs(row.variation))}</td><td><span className={`variation-pill ${highVariation ? 'variation-high' : 'variation-normal'}`}>{row.percent > 0 ? '+' : ''}{row.percent.toFixed(1).replace('.', ',')}%</span></td><td><div className="audit-marks">{[['✓', 'Verificado'], ['Σ', 'Sumado'], ['©', 'Circularizado']].map(([symbol, label]) => {
+            const key = `${row.code}-${label}`
+            return <button key={key} className={`mark-button ${marks[key] ? 'mark-active' : ''}`} onClick={() => updateWorkspace({ marks: { ...marks, [key]: !marks[key] } })} title={label} aria-label={`${marks[key] ? 'Quitar' : 'Añadir'} marca ${label} para ${row.name}`}>{symbol}</button>
+          })}</div></td></tr>
+        })}</tbody></table></div>
+        <div className="variation-legend"><span><i className="legend-amber" /> Variación superior al 15% · requiere revisión del auditor</span><span>Marcas: <b>✓</b> Verificado <b>Σ</b> Sumado <b>©</b> Circularizado</span></div>
+      </section>
+      <section className="panel workpaper-panel"><div className="panel-header"><div><h2>Notas del papel de trabajo</h2><p>Documenta los procedimientos y conclusiones de auditoría.</p></div><span className={`saved-badge ${syncStatus === 'error' ? 'saved-badge-error' : ''}`}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={12} />{syncStatus === 'saving' ? 'Guardando...' : syncStatus === 'error' ? 'Error al guardar' : 'Guardado en servidor'}</span></div><textarea className="workpaper-textarea" value={notes} onChange={(event) => updateWorkspace({ notes: event.target.value })} placeholder="Registra aquí tus observaciones, procedimientos realizados y conclusiones sobre las variaciones del periodo..." /><div className="workpaper-footer"><span>WP-01 · Balance de prueba · Periodo {period}</span><span>{notes.length} caracteres</span></div></section>
+    </>
+  )
+
+  const renderFindings = () => (
+    <>
+      <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> AUDITORÍA <span className="eyebrow-separator">/</span> CONTROL INTERNO</div><h1>Hallazgos y control interno</h1><p>Centraliza observaciones, riesgos y recomendaciones del equipo auditor.</p></div><button className="button button-outline" onClick={() => document.getElementById('finding-title')?.focus()}><Icon name="plus" size={15} /> Nuevo hallazgo</button></div>
+      <section className="finding-summary">
+        <article className="panel finding-summary-card"><span className="kpi-icon kpi-amber"><Icon name="shield" size={17} /></span><span><strong>{activeFindings.length}</strong><small>Hallazgos registrados</small></span></article>
+        <article className="panel finding-summary-card"><span className="risk-pill risk-pill-alto"><i /></span><span><strong>{activeFindings.filter((finding) => finding.risk === 'Alto').length}</strong><small>Riesgo alto · atención prioritaria</small></span></article>
+        <article className="panel finding-summary-card"><span className="kpi-icon kpi-green"><Icon name="check" size={17} /></span><span><strong>{activeFindings.filter((finding) => finding.risk === 'Bajo').length}</strong><small>Recomendaciones de mejora</small></span></article>
+      </section>
+      <section className="findings-layout">
+        <article className="panel finding-form-panel"><div className="panel-header"><div><h2>Registrar hallazgo</h2><p>Agrega una observación al expediente actual.</p></div></div><form className="finding-form" onSubmit={addFinding}><label htmlFor="finding-title">Título del hallazgo</label><input id="finding-title" className="form-control" value={findingForm.title} onChange={(event) => updateFindingForm({ title: event.target.value })} placeholder="Ej. Diferencias en conciliación bancaria" required /><label htmlFor="finding-account">Rubro afectado</label><select id="finding-account" className="select-control" value={findingForm.account} onChange={(event) => updateFindingForm({ account: event.target.value })}><option>Efectivo y equivalentes</option><option>Deudores</option><option>Inventarios</option><option>Ingresos operacionales</option><option>Impuestos</option><option>Gastos operacionales</option></select><label htmlFor="finding-risk">Nivel de riesgo</label><select id="finding-risk" className="select-control" value={findingForm.risk} onChange={(event) => updateFindingForm({ risk: event.target.value })}><option>Alto</option><option>Medio</option><option>Bajo</option></select><label htmlFor="finding-recommendation">Recomendación</label><textarea id="finding-recommendation" className="form-control form-textarea" value={findingForm.recommendation} onChange={(event) => updateFindingForm({ recommendation: event.target.value })} placeholder="Describe la acción correctiva recomendada..." required /><button className="button button-primary submit-finding" type="submit"><Icon name="plus" size={15} /> Guardar hallazgo</button></form></article>
+        <article className="panel findings-list-panel"><div className="panel-header"><div><h2>Hallazgos del expediente</h2><p>{activeFindings.length} observaciones para {company.initials}</p></div><button className="icon-button" aria-label="Opciones de hallazgos"><Icon name="filter" size={16} /></button></div>{activeFindings.length ? <div className="finding-list">{activeFindings.map((finding, index) => <article className="finding-item" key={`${finding.title}-${index}`}><div className="finding-item-head"><span className={`risk-pill risk-pill-${finding.risk.toLowerCase()}`}><i />Riesgo {finding.risk.toLowerCase()}</span><button className="icon-button"><Icon name="dots" size={17} /></button></div><h3>{finding.title}</h3><span className="finding-account"><Icon name="ledger" size={13} /> {finding.account}</span><div className="recommendation"><strong>Recomendación</strong><p>{finding.recommendation}</p></div><div className="finding-item-footer"><span>Responsable: Equipo auditor</span><span><Icon name="clock" size={12} /> {index < 2 ? '28 may, 2026' : 'Hoy'}</span></div></article>)}</div> : <div className="empty-state"><span className="empty-icon"><Icon name="shield" size={22} /></span><strong>No hay hallazgos registrados</strong><span>Los hallazgos nuevos aparecerán aquí.</span></div>}</article>
+      </section>
+    </>
+  )
+
+  const renderDictamen = () => (
+    <>
+      <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> ENTREGABLES <span className="eyebrow-separator">/</span> NIA 700 · NIA 705</div><h1>Generador de dictámenes</h1><p>Prepara una vista previa de la opinión del revisor fiscal para el periodo seleccionado.</p></div><button className="button button-primary" onClick={() => setGenerated(true)}><Icon name="spark" size={15} /> Generar dictamen</button></div>
+      <section className="opinion-banner"><span className="opinion-banner-icon"><Icon name="file" size={21} /></span><span><strong>Opinión del revisor fiscal</strong><small>Vista previa basada en la información del expediente de auditoría.</small></span><span className="nia-badge">NIA 700</span></section>
+      {generated && <div className="inline-success"><Icon name="check" size={16} /> Dictamen generado para {company.name}. Ya puedes imprimir o guardar como PDF.</div>}
+      <div className="report-layout"><article className="report-paper"><div className="report-brand"><span className="brand-symbol report-brand-symbol">a</span><span><strong>AuditPro RF</strong><small>REVISORÍA FISCAL</small></span><span className="report-label">DICTAMEN · {period}</span></div><div className="report-rule" /><div className="report-content"><p className="report-date">Bogotá D. C., 31 de marzo de 2026</p><p>Señores<br /><strong>Accionistas de {company.name}</strong><br />Ciudad</p><h2>Informe del revisor fiscal sobre los estados financieros</h2><p className="report-section-title">Opinión</p><p>He auditado los estados financieros adjuntos de <strong>{company.name}</strong>, identificada con NIT <strong>{company.nit}</strong>, que comprenden el estado de situación financiera al 31 de diciembre de {Number(period) - 1}, el estado de resultados integral, el estado de cambios en el patrimonio y el estado de flujos de efectivo correspondientes al ejercicio terminado en esa fecha, así como las notas a los estados financieros.</p><p>En mi opinión, los estados financieros adjuntos, tomados de los libros de contabilidad, presentan razonablemente, en todos sus aspectos materiales, la situación financiera de <strong>{company.name}</strong> al 31 de diciembre de {Number(period) - 1}, de conformidad con el marco de información financiera aplicable en Colombia.</p><p className="report-section-title">Fundamento de la opinión</p><p>He llevado a cabo mi auditoría de conformidad con las Normas Internacionales de Auditoría (NIA) aceptadas en Colombia. Mi responsabilidad conforme a dichas normas se describe en la sección «Responsabilidades del revisor fiscal en relación con la auditoría de los estados financieros» de este informe.</p><p className="report-section-title">Responsabilidad de la administración</p><p>La administración es responsable de la preparación y presentación fiel de los estados financieros adjuntos de conformidad con el marco de información financiera aceptable en Colombia.</p><div className="signature-block"><span className="signature-line" /><strong>Revisor(a) fiscal</strong><span>Tarjeta profesional No. __________</span><span>AuditPro RF · Firma de auditoría</span></div></div><div className="report-footer"><span>{company.name} · NIT {company.nit}</span><span>Documento de demostración · AuditPro RF</span></div></article><aside className="report-sidebar"><section className="panel report-detail-panel"><h3>Datos del dictamen</h3><div className="report-detail-row"><span>Entidad</span><strong>{company.name}</strong></div><div className="report-detail-row"><span>NIT</span><strong>{company.nit}</strong></div><div className="report-detail-row"><span>Periodo auditado</span><strong>{Number(period) - 1}</strong></div><div className="report-detail-row"><span>Tipo de opinión</span><strong><span className="status-pill status-ready"><span /> Sin salvedades</span></strong></div></section><section className="panel report-disclaimer"><Icon name="lock" size={16} /><span><strong>Documento de demostración</strong><small>Completa la revisión profesional y los datos de identificación antes de emitir un dictamen oficial.</small></span></section><button className="button button-outline report-print" onClick={() => window.print()}><Icon name="download" size={15} /> Imprimir / Guardar PDF</button></aside></div>
+    </>
+  )
+
+  const renderPortal = () => {
+    const documents = [
+      { name: 'Balance de prueba consolidado.xlsx', category: 'Contabilidad', updated: 'Hoy, 9:24 a. m.', size: '248 KB', format: 'XLSX', color: 'green' },
+      { name: 'Estados financieros 2025.pdf', category: 'Estados financieros', updated: 'Ayer, 3:12 p. m.', size: '1.8 MB', format: 'PDF', color: 'red' },
+      { name: 'Declaración de renta AG 2025.pdf', category: 'Tributario', updated: '26 may, 2026', size: '824 KB', format: 'PDF', color: 'red' },
+      { name: 'Extractos bancarios · mayo.zip', category: 'Soportes', updated: '25 may, 2026', size: '3.2 MB', format: 'ZIP', color: 'blue' },
+      { name: 'Acta de asamblea ordinaria.pdf', category: 'Societario', updated: '21 may, 2026', size: '612 KB', format: 'PDF', color: 'red' },
+    ]
+    const visibleDocuments = documents.filter((document) =>
+      (portalFilter === 'Todos' || document.category === portalFilter)
+      && document.name.toLowerCase().includes(documentSearch.toLowerCase()),
+    )
+    const visibleUploads = uploadedFiles.filter((file) =>
+      (portalFilter === 'Todos' || portalFilter === 'Subido por el equipo')
+      && file.toLowerCase().includes(documentSearch.toLowerCase()),
+    )
+    return <>
+      <div className="page-intro"><div><div className="eyebrow"><span className="eyebrow-dot" /> ENTREGABLES <span className="eyebrow-separator">/</span> ESPACIO DE TRABAJO</div><h1>Portal documental cliente</h1><p>Documentación compartida de forma segura para {company.name}.</p></div><label className="button button-primary upload-label"><Icon name="upload" size={15} /> Subir documento<input type="file" multiple onChange={(event) => updateWorkspace({ uploadedFiles: [...uploadedFiles, ...Array.from(event.target.files || []).map((file) => file.name)] })} /></label></div>
+      <section className="portal-welcome"><div className="portal-welcome-icon"><Icon name="folder" size={22} /></div><div><strong>Espacio compartido de {company.name}</strong><span>Archivos protegidos y disponibles para el equipo auditor.</span></div><div className="portal-secure"><Icon name="lock" size={14} /> Cifrado y seguro</div></section>
+      <section className="panel documents-panel"><div className="panel-header documents-header"><div><h2>Documentos compartidos</h2><p>{documents.length + uploadedFiles.length} archivos en este expediente</p></div><div className="document-actions"><label className="search-field"><Icon name="search" size={16} /><input placeholder="Buscar documento..." aria-label="Buscar documento" value={documentSearch} onChange={(event) => setDocumentSearch(event.target.value)} /></label><select className="select-control filter-select" value={portalFilter} onChange={(event) => setPortalFilter(event.target.value)}><option>Todos</option><option>Contabilidad</option><option>Estados financieros</option><option>Tributario</option><option>Soportes</option><option>Societario</option><option>Subido por el equipo</option></select></div></div><div className="table-scroll"><table className="data-table document-table"><thead><tr><th>NOMBRE DEL ARCHIVO</th><th>CATEGORÍA</th><th>ÚLTIMA ACTUALIZACIÓN</th><th>TAMAÑO</th><th>ACCIÓN</th></tr></thead><tbody>{visibleDocuments.map((document) => <tr key={document.name}><td><span className={`document-file-icon file-${document.color}`}>{document.format}</span><strong>{document.name}</strong></td><td><span className="document-category">{document.category}</span></td><td>{document.updated}</td><td className="muted-cell">{document.size}</td><td><button className="icon-button" aria-label={`Descargar ${document.name}`} onClick={() => window.alert(`Archivo de demostración: ${document.name}`)}><Icon name="download" size={16} /></button></td></tr>)}{visibleUploads.map((file, index) => <tr key={`${file}-${index}`}><td><span className="document-file-icon file-blue">FILE</span><strong>{file}</strong></td><td><span className="document-category">Subido por el equipo</span></td><td>Ahora</td><td className="muted-cell">—</td><td><button className="icon-button" aria-label="Opciones del documento"><Icon name="dots" size={16} /></button></td></tr>)}</tbody></table>{visibleDocuments.length + visibleUploads.length === 0 && <div className="empty-state"><strong>No hay documentos que coincidan con el filtro.</strong></div>}</div><div className="documents-footer"><span>Mostrando {visibleDocuments.length + visibleUploads.length} documentos</span><span><Icon name="lock" size={13} /> Acceso exclusivo al equipo asignado</span></div></section>
+      <section className="portal-bottom"><div><span className="portal-bottom-icon"><Icon name="calendar" size={18} /></span><span><strong>Solicitud de documentos</strong><small>Solicita al cliente los soportes que necesitas para continuar la auditoría.</small></span></div><button className="button button-outline" onClick={() => window.alert(`Solicitud enviada a ${company.name}.`)}><Icon name="plus" size={14} /> Solicitar documentos</button></section>
+    </>
+  }
+
+  const renderPage = () => {
+    if (activePage === 'planeacion') return renderPlanning()
+    if (activePage === 'balances') return renderBalances()
+    if (activePage === 'hallazgos') return renderFindings()
+    if (activePage === 'dictamen') return renderDictamen()
+    if (activePage === 'portal') return renderPortal()
+    return renderDashboard()
+  }
+
+  const handleLogout = async () => {
+    const saved = await flushPendingSaves()
+    if (!saved) return
+    try {
+      await onLogout()
+    } catch (error) {
+      setSyncStatus('error')
+      setSyncError(error.message)
+    }
+  }
+
+  if (workspaceLoading) {
+    return <main className="auth-loading"><span className="brand-symbol">a</span><strong>Cargando empresas y expedientes...</strong></main>
+  }
+
+  if (workspaceError) {
+    return <main className="auth-loading"><span className="auth-error" role="alert">{workspaceError}</span><button className="button button-primary" onClick={() => { setWorkspaceLoading(true); setWorkspaceRetry((value) => value + 1) }}>Reintentar carga</button><button className="text-button" onClick={handleLogout}>Cerrar sesión</button></main>
+  }
+
+  const userInitials = user.name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('')
+
+  return (
+    <div className="app-shell min-h-screen">
+      <aside className="sidebar">
+        <div className="brand"><span className="brand-symbol">a</span><span className="brand-copy"><strong>auditpro<span>rf</span></strong><small>FISCAL & AUDITORÍA</small></span></div>
+        <div className="company-select-wrap"><span className="nav-section-label company-label">EMPRESA ACTIVA</span><button className={`company-select ${companyMenu ? 'company-select-open' : ''}`} onClick={() => setCompanyMenu(!companyMenu)} aria-expanded={companyMenu}><span className={`company-avatar company-${company.color}`}>{company.initials}</span><span className="company-select-info"><strong>{company.name}</strong><small>NIT {company.nit}</small></span><Icon name="down" size={15} /></button>{companyMenu && <div className="company-menu">{companies.map((item) => <button className={`company-menu-item ${activeCompany === item.id ? 'company-menu-active' : ''}`} key={item.id} onClick={() => changeCompany(item.id)}><span className={`company-avatar company-${item.color}`}>{item.initials}</span><span><strong>{item.name}</strong><small>NIT {item.nit}</small></span>{activeCompany === item.id && <Icon name="check" size={15} />}</button>)}</div>}</div>
+        <nav className="sidebar-nav" aria-label="Navegación principal">{['GENERAL', 'AUDITORÍA', 'ENTREGABLES'].map((group) => <div className="nav-group" key={group}><span className="nav-section-label">{group}</span>{navigation.filter((item) => item.group === group).map((item) => <button className={`nav-item ${activePage === item.id ? 'nav-item-active' : ''}`} key={item.id} onClick={() => setActivePage(item.id)}><Icon name={item.icon} size={17} /><span>{item.label}</span>{item.tag && <small>{item.tag}</small>}</button>)}</div>)}</nav>
+        <div className="sidebar-bottom"><div className="help-card"><span className="help-icon"><Icon name="spark" size={16} /></span><strong>¿Necesitas ayuda?</strong><span>Estamos aquí para ti.</span><button onClick={() => window.alert('El equipo de soporte se pondrá en contacto contigo.')}>Contactar soporte <Icon name="chevron" size={13} /></button></div><button className="profile-button" onClick={handleLogout} title="Cerrar sesión"><span className="profile-avatar">{userInitials}</span><span><strong>{user.name}</strong><small>Cerrar sesión</small></span><Icon name="dots" size={16} /></button></div>
+      </aside>
+      <main className="main-area">
+        <header className="topbar"><div className="breadcrumb"><span>Workspace</span><Icon name="chevron" size={14} /><strong>{pageTitle}</strong></div><div className="topbar-actions"><span className="secure-label"><Icon name="lock" size={13} /> Entorno seguro</span><span className={`save-indicator ${syncStatus === 'error' ? 'save-indicator-error' : ''}`} title={syncError || 'Los cambios se sincronizan con PostgreSQL.'}><Icon name={syncStatus === 'error' ? 'shield' : 'check'} size={13} /> {persistenceLabel}</span><button className="icon-button notification-button" aria-label="Notificaciones" onClick={() => window.alert('No tienes notificaciones nuevas.')}><Icon name="bell" size={18} /><i /></button><span className="topbar-divider" /><span className="topbar-avatar">{userInitials}</span></div></header>
+        <div className="content-area">{syncError && <div className="storage-error-banner" role="alert"><Icon name="shield" size={16} /><span>{syncError}</span><button className="button button-outline button-small" onClick={() => updateWorkspace({})}>Reintentar guardado</button></div>}{renderPage()}<footer className="app-footer"><span>© 2026 AuditPro RF · Revisoría fiscal con propósito</span><span>{syncStatus === 'error' ? 'Hay cambios pendientes de sincronización.' : 'Expediente sincronizado con PostgreSQL.'} <span className="footer-flag">●</span></span></footer></div>
+      </main>
+    </div>
   )
 }
 
